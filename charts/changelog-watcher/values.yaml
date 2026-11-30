@@ -299,8 +299,7 @@ networkPolicy:
   internet:
     enabled: false
     # Blocked destinations: the private networks (RFC 1918) and link-local/APIPA 169.254.0.0/16
-    # (cloud metadata, node credentials). 100.64.0.0/10 (CGNAT) is not blocked: some providers serve
-    # legitimate public/managed endpoints from it; add it if yours does not.
+    # (cloud metadata, node credentials). Add any other range your environment needs blocked.
     except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
 
 grafana:
