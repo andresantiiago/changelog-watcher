@@ -1,6 +1,8 @@
 import asyncio
+import re
 
 import httpx
+import pytest
 import respx
 
 from changelog_watcher import prometheus as prom
@@ -218,19 +220,19 @@ def test_discover_groups_by_helm_release():
     assert argo["helm"] and argo["revision"] == 7
     assert [w["name"] for w in argo["workloads"]] == ["argocd-redis", "argocd-repo-server", "argocd-server"]
     assert argo["version"] == "2.9.3"  # majority image wins over redis
-    # Two images (argocd + redis): one component each, pinned by image_pattern.
+    # Two images (argocd + redis): one component each, named after its own Deployment.
     assert argo["suggestion"] == {
-        "name": "argocd",
-        "detection_mode": "helm",
-        "workload_name": "argocd",
-        "image_pattern": "quay.io/argoproj/argocd",
+        "name": "argocd-server",
+        "detection_mode": "workload",
+        "workload_kind": "deployment",
+        "workload_name": "argocd-server",
         "workload_namespace": "argocd",
         "source_type": "github_releases",
         "repository": "",
     }
     assert [c["repository"] for c in argo["components"]] == ["quay.io/argoproj/argocd", "redis"]
-    assert argo["components"][1]["suggestion"]["name"] == "argocd (redis)"
-    assert argo["components"][1]["suggestion"]["image_pattern"] == "redis"
+    redis = argo["components"][1]["suggestion"]
+    assert redis["name"] == redis["workload_name"] == "argocd-redis" and redis["detection_mode"] == "workload"
     assert groups["argocd-image-updater"]["parent"] is None  # a Helm release of its own
     assert groups["argocd-image-updater"]["suggestion"]["repository"] == "argoproj-labs/argocd-image-updater"
     tools = groups["tools"]
@@ -345,12 +347,13 @@ def test_discover_splits_images_and_links_operator_pods_to_release():
     comps = {c["repository"].rsplit("/", 1)[-1]: c for c in prom_group["components"]}
     assert prom_group["components"][0] is comps["prometheus"]  # named after the group, not the oldest tag
     assert prom_group["version"] == "3.8.0"
-    assert comps["prometheus"]["suggestion"]["name"] == "kube-prometheus-stack-prometheus"
+    assert comps["prometheus"]["suggestion"]["name"] == "prometheus-kube-prometheus-stack-prometheus"
     assert comps["thanos"]["suggestion"] == {
-        "name": "kube-prometheus-stack-prometheus (thanos)",
-        "detection_mode": "helm",
-        "workload_name": "kube-prometheus-stack-prometheus",
-        "image_pattern": "registry.intranet/thanosio/thanos",
+        "name": "prometheus-kube-prometheus-stack-prometheus (thanos)",
+        "detection_mode": "workload",
+        "workload_kind": "statefulset",
+        "workload_name": "prometheus-kube-prometheus-stack-prometheus",
+        "container_name": "thanos-sidecar",
         "workload_namespace": ns,
         "source_type": "github_releases",
         "repository": "",
@@ -367,6 +370,54 @@ def test_discover_splits_images_and_links_operator_pods_to_release():
     assert comps["prometheus"]["project"] == {"id": 2, "name": "prometheus"}
     assert comps["prometheus-config-reloader"]["project"] is None
     assert prom_group["project"] == {"id": 2, "name": "prometheus"}
+
+
+@respx.mock
+def test_discovered_suggestion_detects_where_the_helm_release_query_finds_nothing():
+    """Release "prod-myapp" runs "myapp-api-*" pods and the instance-label join returns nothing at
+    query time (e.g. Thanos): the release name selects no series, the Deployment name does."""
+    ns, pod = "apps", "myapp-api-5d9c7b-abcde"
+    series = [{"namespace": ns, "pod": pod, "container": "api", "image": "ghcr.io/acme/myapp:1.4.0"}]
+    discovery = _answer(
+        {
+            "kube_pod_container_info": series,
+            "kube_pod_owner": [
+                {"namespace": ns, "pod": pod, "owner_kind": "ReplicaSet", "owner_name": "myapp-api-5d9c7b"}
+            ],
+            "kube_pod_labels": [{"namespace": ns, "pod": pod, "label_app_kubernetes_io_instance": "prod-myapp"}],
+            "kube_secret_info": [{"namespace": ns, "secret": "sh.helm.release.v1.prod-myapp.v1"}],
+        }
+    )
+
+    def answer(request):
+        q = request.url.params["query"]
+        if not (m := re.search(r'pod=~"(.+?)"', q)):
+            return discovery(request)
+        rx = m.group(1).replace("\\\\", "\\")  # only the pod regex selects (the join finds nothing)
+        hits = [s for s in series if re.fullmatch(rx, s["pod"])]
+        return httpx.Response(
+            200, json={"status": "success", "data": {"result": [{"metric": s, "value": [0, "1"]} for s in hits]}}
+        )
+
+    respx.get("http://prom:9090/api/v1/query").mock(side_effect=answer)
+    env = Environment(
+        name="prod", prometheus_url="http://prom:9090", prometheus_auth="none", prometheus_verify_tls=True
+    )
+    (g,) = asyncio.run(prom.discover(env, ns))
+    assert g["release"] == "prod-myapp"
+    sg = g["suggestion"]
+    assert (sg["name"], sg["detection_mode"], sg["workload_kind"], sg["workload_name"]) == (
+        "myapp-api",
+        "workload",
+        "deployment",
+        "myapp-api",
+    )
+
+    helm = Project(name="prod-myapp", detection_mode="helm", workload_namespace=ns, workload_name="prod-myapp")
+    with pytest.raises(prom.PrometheusError, match="no series"):
+        asyncio.run(prom.detect(helm, None, env))
+    fields = {k: v for k, v in sg.items() if k not in ("source_type", "repository")}
+    assert asyncio.run(prom.detect(Project(**fields), None, env)).version == "1.4.0"
 
 
 @respx.mock
@@ -428,3 +479,20 @@ def test_instant_query_non_json_is_prometheus_error():
         assert "invalid" in str(exc)
     else:
         raise AssertionError("expected error")
+
+
+def test_suggest_picks_the_same_workload_whatever_the_series_order():
+    workloads = [
+        {"kind": "pod", "name": "debug", "containers": ["argocd"]},
+        {"kind": "deployment", "name": "argocd-repo-server", "containers": ["repo-server"]},
+        {"kind": "deployment", "name": "argocd-server", "containers": ["server"]},
+    ]
+    refs = [{"kind": w["kind"], "workload": w["name"], "container": w["containers"][0]} for w in workloads]
+    group = {"namespace": "argocd", "release": "argocd", "workloads": workloads}
+    for containers in (refs, refs[::-1]):
+        sg = prom._suggest(group, {"repository": "quay.io/argoproj/argocd", "containers": containers})
+        assert (sg["detection_mode"], sg["workload_kind"], sg["workload_name"]) == (
+            "workload",
+            "deployment",
+            "argocd-server",
+        )

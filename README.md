@@ -18,7 +18,8 @@ running in each environment and tells you what needs updating.
   **every workload of a Helm release** as a single application.
 - **Cluster discovery**: lists what runs in a namespace grouped by Helm release (with the
   releases created by operators linked to the parent release) and creates one application
-  per image in one click, pointing to the repository or releases site.
+  per image in one click (`workload` mode, named after its Deployment/StatefulSet/DaemonSet),
+  pointing to the repository or releases site.
 - **Several environments** (dev, staging, production…), each with its own Prometheus, and
   **version comparison across environments**.
 - For each application/environment: the latest **bugfix** of the line in use (I run 1.1.3
@@ -159,7 +160,7 @@ exposes `kube_pod_container_info{namespace, pod, container, image}`.
 | Mode | Configuration | Generated query |
 |---|---|---|
 | `workload` | kind, namespace, name, container (optional) | `kube_pod_container_info{namespace="argocd", pod=~"argocd-server-[a-z0-9]{1,10}-[a-z0-9]{5}", container="server"}` |
-| `helm` | namespace and release name; image (optional) picks which image sets the version | pods with `app.kubernetes.io/instance=<release>` (`kube_pod_labels`); without that label, `<release>-*` pods |
+| `helm` | namespace and release name; image (optional) picks which image sets the version (only when chosen explicitly; discovery suggests `workload`) | pods with `app.kubernetes.io/instance=<release>` (`kube_pod_labels`); without that label, `<release>-*` pods |
 | `image` | image repository (or regex) and optional namespace | `kube_pod_container_info{image=~"(.*/)?quay\.io/jetstack/cert-manager-controller(:.*\|@.*)?"}` |
 | `query` | free PromQL; the series need the `image` (or `version`) label | `{namespace}` and `{name}` are replaced |
 
@@ -210,9 +211,11 @@ workloads grouped by release:
   `--metric-labels-allowlist=pods=[app.kubernetes.io/instance,helm.sh/chart]`;
 - each different **image** of the group can be monitored as its own application (e.g. the
   Prometheus StatefulSet of `kube-prometheus-stack` runs `prometheus`,
-  `prometheus-config-reloader` and `thanos`): the suggestion pins the image with **Image**
-  (`helm` mode) or **Container** (`workload` mode), and the screen shows which application
-  already monitors each image. The main image of the group is the one of most pods; on a tie,
+  `prometheus-config-reloader` and `thanos`): the suggestion uses the `workload` mode with the
+  name and kind of the Deployment/StatefulSet/DaemonSet running the image (never the release
+  name, which may match neither pod names nor labels), pins **Container** when its pods run
+  several containers, and the screen shows which application already monitors each image
+  (`helm` projects included). The main image of the group is the one of most pods; on a tie,
   the one named after the release/workload (`kube-prometheus-stack-prometheus` → `prometheus`);
 - groups that are not a Helm release, but belong to one, show up right below it as **part of
   &lt;release&gt;**: pods created by an operator with their own instance label
