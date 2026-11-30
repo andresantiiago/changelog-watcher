@@ -76,7 +76,7 @@ jobs:
       - name: Build das imagens do backend e do frontend (sem publicar)
         run: |
           docker build -t changelog-watcher:ci .
-          docker build -f frontend/Dockerfile -t changelog-watcher-frontend:ci .
+          docker build -t changelog-watcher-frontend:ci frontend
       - name: Vulnerabilidades nas imagens (Trivy, HIGH/CRITICAL com correção disponível)
         run: |
           for img in changelog-watcher:ci changelog-watcher-frontend:ci; do
@@ -94,6 +94,17 @@ jobs:
         run: |
           helm template ci charts/changelog-watcher | grep -q "^kind: StatefulSet"
           helm template ci charts/changelog-watcher -f charts/values-kind.yaml | grep -q "^kind: Deployment"
+      - name: Imagens padrão (global.image) e locais (values-kind.yaml)
+        run: |
+          C=charts/changelog-watcher
+          APP=$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' $C/Chart.yaml)
+          VER=$(sed -n 's/^version: *//p' $C/Chart.yaml)
+          OUT=$(helm template ci $C)
+          echo "$OUT" | grep -qx "          image: \"ghcr.io/andresantiiago/changelog-watcher:$APP\""
+          echo "$OUT" | grep -qx "          image: \"ghcr.io/andresantiiago/changelog-watcher-frontend:$VER\""
+          OUT=$(helm template ci $C -f charts/values-kind.yaml)
+          echo "$OUT" | grep -qx '          image: "changelog-watcher:local"'
+          echo "$OUT" | grep -qx '          image: "changelog-watcher-frontend:local"'
       - name: Manifests válidos (kubeconform, CRDs pelo datreeio/CRDs-catalog)
         run: |
           set -o pipefail
@@ -123,6 +134,10 @@ jobs:
             --set auth.oidc.clientSecret=ci --set 'auth.oidc.editorGroups[0]=platform' --set config.publicUrl=https://cw.example.com \
             --set secrets.existingSecret=mine
           fails 'persistence.type' --set persistence.type=postgres
+          fails 'podLabels/podAnnotations moved' --set podLabels.a=1
+          fails 'includes a registry' --set image.repository=ghcr.io/andresantiiago/changelog-watcher
+          # selector labels can never be overridden by pod labels
+          if helm template ci $C --set-string 'global.podLabels.app\.kubernetes\.io/name=x' | grep -q 'app.kubernetes.io/name: x'; then exit 1; fi
           helm template ci $C --set rbac.create=true | kc
           helm template ci $C --set rbac.create=true --set 'rbac.namespaces={a}' | kc
           OUT=$(helm template ci $C --set persistence.existingClaim=data --set auth.existingSecret=cw-auth \
@@ -160,14 +175,14 @@ jobs:
       - name: Imagens locais carregadas no kind
         run: |
           docker build -t changelog-watcher:local .
-          docker build -f frontend/Dockerfile -t changelog-watcher-frontend:local .
+          docker build -t changelog-watcher-frontend:local frontend
           kind load docker-image changelog-watcher:local changelog-watcher-frontend:local --name ci
-      - name: Instala o chart com values-kind.yaml e o frontend
+      - name: Instala o chart com values-kind.yaml (frontend ligado por padrão)
         # sem ingress (o kind do CI não tem Traefik) e sem refresh na subida (não depende de rede externa)
         run: |
           helm install changelog-watcher charts/changelog-watcher -n cw --create-namespace \
             -f charts/values-kind.yaml --set ingress.enabled=false --set config.refreshOnStartup=false \
-            --set frontend.enabled=true --wait --timeout 5m
+            --wait --timeout 5m
       - name: API responde com auth e o seed foi carregado
         run: |
           PASS=$(kubectl -n cw get secret changelog-watcher-secrets -o jsonpath='{.data.AUTH_PASSWORD}' | base64 -d)

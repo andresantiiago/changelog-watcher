@@ -13,7 +13,12 @@ spec:
     matchLabels: {{- include "cw.frontendSelectorLabels" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "cw.frontendSelectorLabels" . | nindent 8 }}
+      labels:
+        {{- include "cw.frontendSelectorLabels" . | nindent 8 }}
+        {{- with include "cw.podMeta" (list $ "podLabels" .Values.frontend) }}{{ . | nindent 8 }}{{- end }}
+      {{- with include "cw.podMeta" (list $ "podAnnotations" .Values.frontend) }}
+      annotations: {{- . | nindent 8 }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
@@ -22,7 +27,7 @@ spec:
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: frontend
-          image: "{{ .Values.frontend.image.repository }}:{{ .Values.frontend.image.tag | default .Chart.Version }}"
+          image: {{ include "cw.image" (list $ .Values.frontend.image (printf "%s-frontend" .Values.global.image.repository) .Chart.Version) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           ports:

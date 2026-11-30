@@ -2,6 +2,9 @@
 {{- if not (has $type (list "pvc" "inMemory")) }}
 {{- fail (printf "persistence.type deve ser \"pvc\" ou \"inMemory\" (recebido: %q)" $type) }}
 {{- end }}
+{{- if or .Values.podLabels .Values.podAnnotations }}
+{{- fail "podLabels/podAnnotations moved to global.* (all pods), backend.* and frontend.*" }}
+{{- end }}
 {{- $pvc := eq $type "pvc" -}}
 {{- /* pvc: StatefulSet with SQLite on the volume (data kept); inMemory: Deployment without a volume (data lost on restart).
        Always 1 replica: the SQLite database and the scheduler run inside the process. */ -}}
@@ -32,11 +35,11 @@ spec:
     metadata:
       labels:
         {{- include "cw.selectorLabels" . | nindent 8 }}
-        {{- with .Values.podLabels }}{{ toYaml . | nindent 8 }}{{- end }}
+        {{- with include "cw.podMeta" (list $ "podLabels" .Values.backend) }}{{ . | nindent 8 }}{{- end }}
       annotations:
         checksum/seed: {{ dict "e" .Values.seed.environments "p" .Values.seed.projects "w" .Values.seed.webhooks | toJson | sha256sum }}
         checksum/secret: {{ dict "s" .Values.secrets.values "a" .Values.auth "m" .Values.metrics.token | toJson | sha256sum }}
-        {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+        {{- with include "cw.podMeta" (list $ "podAnnotations" .Values.backend) }}{{ . | nindent 8 }}{{- end }}
     spec:
       serviceAccountName: {{ include "cw.serviceAccountName" . }}
       automountServiceAccountToken: {{ or .Values.rbac.create .Values.serviceAccount.automountToken }}
@@ -46,7 +49,7 @@ spec:
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: changelog-watcher
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: {{ include "cw.image" (list $ .Values.image .Values.global.image.repository .Chart.AppVersion) | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["serve"]
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}

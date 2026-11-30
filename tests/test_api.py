@@ -329,3 +329,9 @@ def test_basic_auth_non_ascii(monkeypatch):
     assert c.get("/api/refresh/status", headers=basic(b"admin:senha")).status_code == 401
     assert c.get("/api/refresh/status", headers=basic("ádmin:x".encode())).status_code == 401
     assert c.get("/api/refresh/status", headers={"Authorization": "Basic !!!"}).status_code == 401
+
+
+def test_backend_does_not_serve_the_ui(client):  # the UI lives in the frontend image (nginx)
+    assert client.get("/", headers={"Accept": "text/html"}).status_code == 404
+    assert client.get("/static/app.js").status_code == 404
+    assert client.get("/docs").status_code == 200

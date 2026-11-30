@@ -3,7 +3,7 @@
 Messages are written in English in the code and wrapped in ``_()``; ``_PT_BR`` holds their
 translations. The language comes from the ``APP_LANGUAGE`` env var, overridden by the value saved
 on the Settings page (``app_settings.language``). The SPA has its own catalog
-(``static/i18n.js``) and reads the language from ``/api/meta``.
+(``frontend/static/i18n.js``) and reads the language from ``/api/meta``.
 """
 
 from __future__ import annotations

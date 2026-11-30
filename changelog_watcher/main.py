@@ -4,12 +4,10 @@ import asyncio
 import logging
 import secrets
 from contextlib import asynccontextmanager
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, generate_latest
 from sqlalchemy import text
 
@@ -24,7 +22,6 @@ from .scheduler import start_scheduler, stop_scheduler
 from .seed import load_seed
 
 log = logging.getLogger("changelog_watcher")
-STATIC = Path(__file__).parent / "static"
 _collector: WatcherCollector | None = None
 
 
@@ -97,20 +94,6 @@ def create_app() -> FastAPI:
             if not secrets.compare_digest(sent, settings.metrics_token.encode()):
                 return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
-
-    class _Revalidate(
-        StaticFiles
-    ):  # SPA has no build hash: make browsers revalidate (ETag -> 304) so UI updates apply on reload
-        async def get_response(self, path, scope):
-            resp = await super().get_response(path, scope)
-            resp.headers["Cache-Control"] = "no-cache"
-            return resp
-
-    app.mount("/static", _Revalidate(directory=STATIC), name="static")
-
-    @app.get("/", include_in_schema=False)
-    def index():
-        return FileResponse(STATIC / "index.html")
 
     return app
 

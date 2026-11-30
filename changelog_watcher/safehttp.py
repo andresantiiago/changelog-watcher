@@ -20,9 +20,12 @@ class BlockedDestination(httpx.RequestError):
     pass
 
 
+_METADATA = {ipaddress.ip_address("100.100.100.200")}  # Alibaba Cloud ECS metadata (CGNAT range, not link-local)
+
+
 def _blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     ip = getattr(ip, "ipv4_mapped", None) or ip  # ::ffff:169.254.169.254
-    return ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast
+    return ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip in _METADATA
 
 
 async def _guard(request: httpx.Request) -> None:
