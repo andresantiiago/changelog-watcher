@@ -399,12 +399,12 @@ Para clusters que bloqueiam tráfego por padrão, há duas NetworkPolicies indep
 | Flag | Libera |
 |---|---|
 | `networkPolicy.prometheus.enabled` | ingress do namespace do Prometheus (scrape do `/metrics`) e egress para ele (consultas, porta `9090` por padrão) |
-| `networkPolicy.internet.enabled` | egress para a internet pública (`0.0.0.0/0` menos as redes privadas, metadata da nuvem `169.254.0.0/16` e loopback em `except`): fontes de releases, webhooks e Prometheus/Thanos externos |
+| `networkPolicy.internet.enabled` | egress para a internet pública (`0.0.0.0/0` menos as redes privadas (RFC 1918) e link-local/metadata da nuvem `169.254.0.0/16` em `except`): fontes de releases, webhooks e Prometheus/Thanos externos |
 
 A faixa CGNAT `100.64.0.0/10` não está no `except` padrão: alguns provedores servem endpoints
 públicos ou gerenciados legítimos nela, e bloqueá-la quebra esse egress. Inclua-a em
-`networkPolicy.internet.except` se o seu provedor a usa só internamente. O endereço de metadata
-da Alibaba Cloud `100.100.100.200` continua bloqueado, no `except` e no próprio app.
+`networkPolicy.internet.except` se o seu provedor a usa só internamente. O próprio app continua
+recusando o endereço de metadata da Alibaba Cloud `100.100.100.200`.
 
 ```yaml
 networkPolicy:

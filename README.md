@@ -400,12 +400,12 @@ off by default, and both allow DNS on port 53):
 | Flag | Allows |
 |---|---|
 | `networkPolicy.prometheus.enabled` | ingress from the Prometheus namespace (`/metrics` scrape) and egress to it (queries, port `9090` by default) |
-| `networkPolicy.internet.enabled` | egress to the public internet (`0.0.0.0/0` minus the private networks, cloud metadata `169.254.0.0/16` and loopback in `except`): release sources, webhooks and external Prometheus/Thanos |
+| `networkPolicy.internet.enabled` | egress to the public internet (`0.0.0.0/0` minus the private networks (RFC 1918) and link-local/cloud metadata `169.254.0.0/16` in `except`): release sources, webhooks and external Prometheus/Thanos |
 
 The CGNAT range `100.64.0.0/10` is not in the default `except`: some providers serve legitimate
 public or managed endpoints from it, and blocking it breaks that egress. Add it to
-`networkPolicy.internet.except` if your provider uses it only internally. The Alibaba Cloud
-metadata address `100.100.100.200` stays blocked, in the `except` list and in the app itself.
+`networkPolicy.internet.except` if your provider uses it only internally. The app itself still
+refuses the Alibaba Cloud metadata address `100.100.100.200`.
 
 ```yaml
 networkPolicy:
