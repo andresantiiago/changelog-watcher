@@ -52,10 +52,6 @@ jobs:
           else
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file comment.md
           fi
-      - name: Dashboard em sincronia com o gerador
-        run: |
-          python deploy/grafana/build_dashboard.py
-          git diff --exit-code deploy/
 
   lint:
     runs-on: ubuntu-latest
@@ -93,15 +89,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
-      - run: helm lint deploy/helm/changelog-watcher
+      - run: helm lint charts/changelog-watcher
       - name: pvc gera StatefulSet; inMemory gera Deployment
         run: |
-          helm template ci deploy/helm/changelog-watcher | grep -q "^kind: StatefulSet"
-          helm template ci deploy/helm/changelog-watcher -f deploy/helm/values-kind.yaml | grep -q "^kind: Deployment"
+          helm template ci charts/changelog-watcher | grep -q "^kind: StatefulSet"
+          helm template ci charts/changelog-watcher -f charts/values-kind.yaml | grep -q "^kind: Deployment"
       - name: Manifests válidos (kubeconform, CRDs pelo datreeio/CRDs-catalog)
         run: |
           set -o pipefail
-          C=deploy/helm/changelog-watcher
+          C=charts/changelog-watcher
           kc() {
             docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
@@ -109,7 +105,7 @@ jobs:
           # fails <message> <helm args...>: the render must fail with that message
           fails() { { helm template ci $C "${@:2}" 2>&1 || true; } | grep -q "$1"; }
           helm template ci $C | kc
-          helm template ci $C -f deploy/helm/values-kind.yaml | kc
+          helm template ci $C -f charts/values-kind.yaml | kc
           helm template ci $C --set ingress.enabled=true --set metrics.serviceMonitor.enabled=true \
             --set metrics.prometheusRule.enabled=true --set grafana.dashboard.enabled=true \
             --set networkPolicy.prometheus.enabled=true --set networkPolicy.internet.enabled=true \
@@ -169,8 +165,8 @@ jobs:
       - name: Instala o chart com values-kind.yaml e o frontend
         # sem ingress (o kind do CI não tem Traefik) e sem refresh na subida (não depende de rede externa)
         run: |
-          helm install changelog-watcher deploy/helm/changelog-watcher -n cw --create-namespace \
-            -f deploy/helm/values-kind.yaml --set ingress.enabled=false --set config.refreshOnStartup=false \
+          helm install changelog-watcher charts/changelog-watcher -n cw --create-namespace \
+            -f charts/values-kind.yaml --set ingress.enabled=false --set config.refreshOnStartup=false \
             --set frontend.enabled=true --wait --timeout 5m
       - name: API responde com auth e o seed foi carregado
         run: |

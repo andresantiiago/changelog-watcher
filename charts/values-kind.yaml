@@ -1,7 +1,7 @@
 # Values to run on a local kind cluster with a locally built image.
 #   docker build -t changelog-watcher:local .
 #   kind load docker-image changelog-watcher:local --name lab
-#   helm upgrade --install changelog-watcher deploy/helm/changelog-watcher -n changelog-watcher --create-namespace -f deploy/helm/values-kind.yaml
+#   helm upgrade --install changelog-watcher charts/changelog-watcher -n changelog-watcher --create-namespace -f charts/values-kind.yaml
 #   kubectl -n traefik port-forward svc/traefik 8000:80   # http://changelog-watcher.localhost:8000
 # With the frontend (UI on nginx), also:
 #   docker build -f frontend/Dockerfile -t changelog-watcher-frontend:local .

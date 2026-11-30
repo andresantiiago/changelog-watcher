@@ -3,47 +3,6 @@
 {{- $type := .Values.ingress.type | default "ingress" }}
 {{- $tls := ternary .Values.ingress.tls (.Values.ingress.ingressRoute | default dict).tls (eq $type "ingress") }}
 {{- $prefix := ternary "" (printf "http%s://" (ternary "s" "" (not (empty $tls)))) (eq $type "httproute") }}
-{{- if eq (include "cw.lang" .) "pt-BR" -}}
-Changelog Watcher instalado!
-
-{{- if eq .Values.persistence.type "pvc" }}
-Banco: SQLite em PVC (StatefulSet) – os dados são mantidos ao reiniciar o pod.
-{{- else }}
-ATENÇÃO: banco em memória (persistence.type=inMemory) – os dados serão PERDIDOS ao reiniciar o pod.
-{{- end }}
-
-{{- if .Values.ingress.enabled }}
-Acesse: {{ range $i, $h := .Values.ingress.hosts }}{{ if $i }} {{ end }}{{ $prefix }}{{ $h.host | default "*" }}{{ end }}{{ if eq $type "httproute" }} (http ou https conforme o listener do Gateway){{ end }}
-{{- else }}
-Acesse localmente:
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "cw.routeService" . }} 8080:{{ .Values.service.port }}
-  abra http://localhost:8080
-{{- end }}
-
-{{- if not (or .Values.auth.enabled (dig "oidc" "enabled" false .Values.auth)) }}
-ATENÇÃO: autenticação desligada (auth.enabled=false e auth.oidc.enabled=false): qualquer um que alcance o serviço pode alterar a configuração.
-{{- else if and .Values.auth.enabled (not (or .Values.auth.password .Values.auth.existingSecret)) }}
-Usuário: {{ .Values.auth.username }} – senha gerada no Secret {{ include "cw.secretName" . }}:
-  kubectl -n {{ .Release.Namespace }} get secret {{ include "cw.secretName" . }} -o jsonpath='{.data.AUTH_PASSWORD}' | base64 -d
-{{- end }}
-
-{{- if and .Values.rbac.create (not .Values.rbac.namespaces) }}
-ATENÇÃO: rbac.namespaces está vazio: o ClusterRole deixa este pod ler as specs dos workloads (valores de env) e os Helm values do Argo CD/Flux em todos os namespaces. Liste os namespaces que você acompanha (rbac.namespaces) para limitar.
-{{- end }}
-
-{{- with .Values.networkPolicy.prometheus }}
-{{- if and .enabled $.Values.frontend.enabled }}
-ATENÇÃO: o frontend não tem NetworkPolicy própria: qualquer pod alcança a UI/API por ele (com autenticação; /metrics não passa por ele).
-{{- else if and .enabled $.Values.ingress.enabled (not .allowIngressFrom) }}
-ATENÇÃO: networkPolicy.prometheus está ligada sem allowIngressFrom: o Ingress não alcança o pod.
-{{- end }}
-{{- end }}
-
-Métricas Prometheus: /metrics {{- if .Values.metrics.serviceMonitor.enabled }} (ServiceMonitor criado){{ end }}
-{{- if .Values.grafana.dashboard.enabled }}
-Dashboard do Grafana publicado no ConfigMap {{ include "cw.fullname" . }}-dashboard
-{{- end }}
-{{- else -}}
 Changelog Watcher installed!
 
 {{- if eq .Values.persistence.type "pvc" }}
@@ -82,5 +41,4 @@ WARNING: networkPolicy.prometheus is on without allowIngressFrom: the Ingress ca
 Prometheus metrics: /metrics {{- if .Values.metrics.serviceMonitor.enabled }} (ServiceMonitor created){{ end }}
 {{- if .Values.grafana.dashboard.enabled }}
 Grafana dashboard published in the ConfigMap {{ include "cw.fullname" . }}-dashboard
-{{- end }}
 {{- end }}
