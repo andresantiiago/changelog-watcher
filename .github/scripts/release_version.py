@@ -5,7 +5,7 @@ Dois componentes, cada um com sua tag e só os seus arquivos:
 - **imagem** (``changelog_watcher/``, ``Dockerfile``, ``.dockerignore``, ``pyproject.toml``;
   ``static/`` sozinho não gera versão, mas entra nas notas): tag ``vX.Y.Z``, imagem no GHCR e
   release; atualiza ``version`` do pyproject.toml (PEP 440, sem ``v``) e ``appVersion`` do Chart.yaml.
-- **chart** (``deploy/helm/changelog-watcher/``, a UI ``changelog_watcher/static/`` e
+- **chart** (``charts/changelog-watcher/``, a UI ``changelog_watcher/static/`` e
   ``frontend/``): tag ``chart-vX.Y.Z``, release e a imagem do frontend com a versão do chart
   (tag padrão do frontend no chart); atualiza ``version`` do Chart.yaml. Assim uma mudança só de
   UI não gera imagem do backend nem o reinicia. Uma nova imagem muda o ``appVersion`` (imagem
@@ -48,11 +48,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
-CHART = ROOT / "deploy/helm/changelog-watcher/Chart.yaml"
+CHART = ROOT / "charts/changelog-watcher/Chart.yaml"
 UI = "changelog_watcher/static"
 PATHS = {  # pathspecs do git: o que gera versão e entra nas notas
     "app": ("changelog_watcher", "Dockerfile", ".dockerignore", "pyproject.toml"),
-    "chart": ("deploy/helm/changelog-watcher", UI, "frontend"),
+    "chart": ("charts/changelog-watcher", UI, "frontend"),
 }
 # A UI sozinha não gera imagem do backend (sai na do frontend, com o chart), mas entra nas notas
 # dela: com frontend.enabled=false é a imagem do backend que a leva.

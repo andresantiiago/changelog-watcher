@@ -114,8 +114,8 @@ affinity: {}
 
 # -------------------------------------------------------------- application
 config:
-  # Interface, report and webhook language: en (default) or pt-BR. The Settings page can
-  # override it; also picks the Grafana dashboard language (grafana.dashboard) and the alerts'.
+  # Interface, report and webhook language (APP_LANGUAGE): en (default) or pt-BR. The Settings
+  # page can override it. The chart's NOTES, alerts and Grafana dashboard are English only.
   language: en
   timezone: America/Sao_Paulo
   # Public URL of the UI, used in the report links.
@@ -286,7 +286,7 @@ networkPolicy:
 
 grafana:
   dashboard:
-    # Creates a ConfigMap with the dashboard for the Grafana sidecar (language: config.language).
+    # Creates a ConfigMap with the dashboard for the Grafana sidecar (English).
     enabled: false
     namespace: ""
     labels:

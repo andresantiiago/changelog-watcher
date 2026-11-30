@@ -293,7 +293,7 @@ changelog-watcher report --send
 ### Kubernetes (Helm)
 
 ```bash
-helm install changelog-watcher deploy/helm/changelog-watcher -n changelog-watcher --create-namespace -f meus-valores.yaml
+helm install changelog-watcher charts/changelog-watcher -n changelog-watcher --create-namespace -f meus-valores.yaml
 ```
 
 Exemplo de `meus-valores.yaml`:
@@ -461,14 +461,14 @@ frontend:
 
 ### Cluster kind local (imagem local)
 
-Constrói a imagem, carrega no nó do kind e instala com [`deploy/helm/values-kind.yaml`](deploy/helm/values-kind.yaml)
+Constrói a imagem, carrega no nó do kind e instala com [`charts/values-kind.yaml`](charts/values-kind.yaml)
 (Prometheus do próprio cluster, `pullPolicy: Never`):
 
 ```bash
 docker build -t changelog-watcher:local .
 kind load docker-image changelog-watcher:local --name lab   # nome do seu cluster kind
-helm upgrade --install changelog-watcher deploy/helm/changelog-watcher \
-  -n changelog-watcher --create-namespace -f deploy/helm/values-kind.yaml
+helm upgrade --install changelog-watcher charts/changelog-watcher \
+  -n changelog-watcher --create-namespace -f charts/values-kind.yaml
 kubectl -n changelog-watcher port-forward svc/changelog-watcher 8080:80   # http://localhost:8080
 ```
 
@@ -481,8 +481,8 @@ de `svc/changelog-watcher-frontend`):
 ```bash
 docker build -f frontend/Dockerfile -t changelog-watcher-frontend:local .
 kind load docker-image changelog-watcher-frontend:local --name lab
-helm upgrade --install changelog-watcher deploy/helm/changelog-watcher \
-  -n changelog-watcher --create-namespace -f deploy/helm/values-kind.yaml --set frontend.enabled=true
+helm upgrade --install changelog-watcher charts/changelog-watcher \
+  -n changelog-watcher --create-namespace -f charts/values-kind.yaml --set frontend.enabled=true
 ```
 
 ## Idioma
@@ -494,10 +494,9 @@ estão em **inglês** (padrão) e **português do Brasil**:
 - a página **Configuração** permite trocar o idioma pela UI (o valor fica salvo no banco e tem
   prioridade sobre a variável).
 
-No Helm, `config.language` também escolhe o idioma do dashboard do Grafana
-(`dashboards/changelog-watcher.json` ou `changelog-watcher.pt-BR.json`), das notas do
-`helm install` e dos alertas do PrometheusRule. Relatórios já gerados ficam no idioma em que
-foram criados; logs e descrições das métricas são sempre em inglês.
+Os textos do próprio chart Helm (dashboard do Grafana, notas do `helm install` e alertas do
+PrometheusRule) são só em inglês. Relatórios já gerados ficam no idioma em que foram criados;
+logs e descrições das métricas são sempre em inglês.
 
 ## Configuração
 
@@ -708,17 +707,15 @@ Todas com prefixo `changelog_watcher_`, calculadas a partir do banco a cada scra
 ### Grafana
 
 O dashboard está em
-[`deploy/helm/changelog-watcher/dashboards/changelog-watcher.pt-BR.json`](deploy/helm/changelog-watcher/dashboards/changelog-watcher.pt-BR.json)
-(em inglês: [`changelog-watcher.json`](deploy/helm/changelog-watcher/dashboards/changelog-watcher.json);
-importe pela UI ou use `grafana.dashboard.enabled` no Helm, que escolhe pelo `config.language`). Ele tem filtros de
+[`charts/changelog-watcher/dashboards/changelog-watcher.json`](charts/changelog-watcher/dashboards/changelog-watcher.json)
+(só em inglês; importe pela UI ou use `grafana.dashboard.enabled` no Helm). Ele tem filtros de
 ambiente e aplicação e mostra: % atualizado, pendências de bugfix/minor/major,
 libyears, status por ambiente, faixas de atraso, evolução no tempo, tabela de
 versões com as atualizações disponíveis, matriz de versões entre ambientes,
 divergências entre pares de ambientes, histórico de status por aplicação, novas
 versões e falhas de coleta.
 
-Os JSONs são gerados por [`deploy/grafana/build_dashboard.py`](deploy/grafana/build_dashboard.py);
-edite o script e rode-o para atualizar os dois arquivos.
+Para alterá-lo, edite o JSON diretamente (ou exporte-o do Grafana depois de editar lá).
 
 O `PrometheusRule` opcional traz alertas para versão major pendente há mais de N
 dias, fim de suporte próximo/atingido, falha de detecção e coleta parada.
@@ -743,9 +740,8 @@ changelog_watcher/
   api.py        API REST (FastAPI)
   static/       UI (HTML/JS/CSS, sem build; textos em i18n.js)
 frontend/       imagem nginx que serve static/ e faz proxy da API (Deployment opcional)
-deploy/
-  helm/changelog-watcher/   chart Helm
-  grafana/                  dashboard do Grafana
+charts/
+  changelog-watcher/        chart Helm (dashboard do Grafana em dashboards/)
 ```
 
 Um snapshot diário por ambiente alimenta os gráficos de evolução da UI; no
@@ -772,11 +768,7 @@ ruff check . && ruff format --check . && mypy
 ```
 
 ```bash
-python deploy/grafana/build_dashboard.py
-```
-
-```bash
-helm lint deploy/helm/changelog-watcher
+helm lint charts/changelog-watcher
 ```
 
 Textos novos voltados ao usuário são escritos em inglês, com a tradução pt-BR: no backend,
@@ -791,7 +783,7 @@ A imagem da aplicação e o chart Helm têm **versões separadas**, cada uma com
 | Componente | Muda quando alterar | Tag e release | Arquivos atualizados |
 |---|---|---|---|
 | Imagem | `changelog_watcher/` (`static/` sozinho não conta, mas entra nas notas), `Dockerfile`, `.dockerignore`, `pyproject.toml` | `vX.Y.Z` + imagem no GHCR | `version` do `pyproject.toml`, `appVersion` do `Chart.yaml` |
-| Chart Helm + frontend | `deploy/helm/changelog-watcher/`, `changelog_watcher/static/` (a UI), `frontend/` | `chart-vX.Y.Z` + imagem do frontend `vX.Y.Z` no GHCR | `version` do `Chart.yaml` |
+| Chart Helm + frontend | `charts/changelog-watcher/`, `changelog_watcher/static/` (a UI), `frontend/` | `chart-vX.Y.Z` + imagem do frontend `vX.Y.Z` no GHCR | `version` do `Chart.yaml` |
 
 Uma nova imagem muda o `appVersion` (a imagem padrão do chart), então também gera uma versão
 do chart: patch, se o chart em si não mudou. A UI sai com o chart, na imagem do frontend com a

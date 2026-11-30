@@ -1,0 +1,49 @@
+{{- if .Values.metrics.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "cw.fullname" . }}
+  labels:
+    {{- include "cw.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  groups:
+    - name: changelog-watcher
+      rules:
+        - alert: ChangelogWatcherMajorUpdatePending
+          expr: changelog_watcher_app_update_level == 3 and changelog_watcher_app_outdated_days > {{ .Values.metrics.prometheusRule.outdatedDaysThreshold }}
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: "{{`{{ $labels.project }}`}} ({{`{{ $labels.environment }}`}}) has had a major update pending for more than {{ .Values.metrics.prometheusRule.outdatedDaysThreshold }} days"
+        - alert: ChangelogWatcherEndOfLifeSoon
+          # value: days left (soon always has a date)
+          expr: changelog_watcher_app_eol_days_left and on (project, environment, product, cycle) changelog_watcher_app_eol_level == 1
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: "{{`{{ $labels.project }}`}} ({{`{{ $labels.environment }}`}}) runs {{`{{ $labels.product }}`}} {{`{{ $labels.cycle }}`}}, which loses support in {{`{{ $value }}`}} days"
+        - alert: ChangelogWatcherEndOfLifeReached
+          expr: changelog_watcher_app_eol_level == 2
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{`{{ $labels.project }}`}} ({{`{{ $labels.environment }}`}}) runs {{`{{ $labels.product }}`}} {{`{{ $labels.cycle }}`}}, which is already unsupported (EOL)"
+        - alert: ChangelogWatcherVersionDetectionFailing
+          expr: changelog_watcher_app_detection_error == 1
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Could not detect the version of {{`{{ $labels.project }}`}} in {{`{{ $labels.environment }}`}} via Prometheus"
+        - alert: ChangelogWatcherRefreshStale
+          expr: time() - changelog_watcher_last_refresh_timestamp_seconds > 86400
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "changelog-watcher has not refreshed its data for more than 24h"
+{{- end }}

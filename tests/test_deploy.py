@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DASH = ROOT / "deploy/helm/changelog-watcher/dashboards/changelog-watcher.json"
+DASH = ROOT / "charts/changelog-watcher/dashboards/changelog-watcher.json"
 
 
 def test_dashboard_metrics_exist(client, seeded):
@@ -16,7 +16,6 @@ def test_dashboard_metrics_exist(client, seeded):
     exposed = set(re.findall(r"^# TYPE (\w+) ", client.get("/metrics").text, re.M))
     exposed |= {f"{m}_sum" for m in exposed} | {f"{m}_count" for m in exposed}
     dash = json.loads(DASH.read_text())
-    pt = json.loads(DASH.with_name("changelog-watcher.pt-BR.json").read_text())
 
     def metrics(panels, acc):
         for p in panels:
@@ -26,8 +25,6 @@ def test_dashboard_metrics_exist(client, seeded):
         return acc
 
     used = metrics(dash["panels"], set())
-    assert used == metrics(pt["panels"], set()), "the English and pt-BR dashboards must query the same metrics"
-    assert [p["id"] for p in pt["panels"]] == [p["id"] for p in dash["panels"]]
     assert used, "no metrics found in dashboard"
     missing = used - exposed
     assert not missing, f"dashboard uses metrics not exposed: {missing}"

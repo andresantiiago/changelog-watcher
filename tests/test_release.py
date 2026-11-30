@@ -114,7 +114,7 @@ def repo(tmp_path, monkeypatch):
         git("add", "-A")
         git("commit", "-qm", msg)
 
-    py, chart = tmp_path / "pyproject.toml", tmp_path / "deploy/helm/changelog-watcher/Chart.yaml"
+    py, chart = tmp_path / "pyproject.toml", tmp_path / "charts/changelog-watcher/Chart.yaml"
     git("init", "-q")
     commit("README.md", "x", "init")
     chart.parent.mkdir(parents=True)
@@ -141,7 +141,7 @@ def test_docs_only_generates_no_version(repo):
 def test_chart_only_bumps_only_the_chart(repo):  # fora de release-vX.Y.Z: bugfix (patch)
     commit, _ = repo
     commit("README.md", "docs", "docs: explica X")
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "feat(helm): networkpolicy")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "feat(helm): networkpolicy")
     p = rv.plan()
     assert (p["app_version"], p["chart_version"]) == ("", "v0.2.1")  # parte da tag combinada v0.2.0
     assert rv.write_changes() is True
@@ -177,7 +177,7 @@ def test_ui_only_bumps_only_the_chart(repo, capsys):  # UI vai na imagem do fron
 
 def test_image_change_bumps_image_and_chart_patch(repo, tmp_path, monkeypatch):
     commit, git = repo
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
     git("tag", "chart-v0.2.1")
     commit("changelog_watcher/app.py", "b", "feat: nova fonte")
     (tmp_path / "copilot-app.txt").write_text("- Adiciona fonte\n")
@@ -193,7 +193,7 @@ def test_image_change_bumps_image_and_chart_patch(repo, tmp_path, monkeypatch):
 
 def test_release_branch_sets_both_versions(repo, monkeypatch):
     commit, git = repo
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
     git("tag", "chart-v0.2.1")
     commit("changelog_watcher/app.py", "b", "fix: x")
     monkeypatch.setenv("HEAD_BRANCH", "release-v1.0.0")
