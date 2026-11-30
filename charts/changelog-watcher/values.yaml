@@ -298,11 +298,10 @@ networkPolicy:
   # Egress to the internet: release sources, webhooks and external Prometheus/Thanos.
   internet:
     enabled: false
-    # Blocked destinations (default: private networks and metadata, i.e. public internet only).
-    # 169.254.0.0/16 and 100.100.100.200/32: cloud metadata (node credentials). The rest of
-    # 100.64.0.0/10 (CGNAT) is not blocked: some providers serve legitimate public/managed endpoints
-    # from it; add it if yours does not.
-    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.100.100.200/32, 127.0.0.0/8]
+    # Blocked destinations: the private networks (RFC 1918) and link-local/APIPA 169.254.0.0/16
+    # (cloud metadata, node credentials). 100.64.0.0/10 (CGNAT) is not blocked: some providers serve
+    # legitimate public/managed endpoints from it; add it if yours does not.
+    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
 
 grafana:
   dashboard:
