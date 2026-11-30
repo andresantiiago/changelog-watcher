@@ -2,13 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Changelog Watcher tracks releases of a list of apps, compares them with the version running in each environment (manual or detected via Prometheus/kube-state-metrics) and reports what is outdated (UI, weekly webhook report, `/metrics`, Grafana dashboard, Helm chart). The README is the user-facing spec: version classification rules, Prometheus detection modes, env vars, metrics table. It exists in English (`README.md`, default) and Brazilian Portuguese (`README.pt-BR.md`): keep both in sync (same for `docs/screenshots/README*.md`). The app is bilingual too (see **i18n** below).
+Changelog Watcher tracks releases of a list of apps, compares them with the version running in each environment (manual or detected via Prometheus/kube-state-metrics) and reports what is outdated (UI, weekly webhook report, `/metrics`, Grafana dashboard, Helm chart). `docs/` is the user-facing spec (index in `docs/README.md`; `README.md` is the presentation: intro, screenshot, quickstart, links): version classification rules (`docs/versioning.md`), detection modes (`docs/detection.md`), env vars (`docs/configuration.md`), metrics table (`docs/metrics.md`). Both exist in English (default) and Brazilian Portuguese (`docs/*.pt-BR.md`, `README.pt-BR.md`): keep them in sync (same for `docs/screenshots/README*.md`). The app is bilingual too (see **i18n** below).
 
 ## Commands
 
 ```bash
 pip install -e ".[dev]"                                  # Python >= 3.15
-CONFIG_FILE=config.example.yaml changelog-watcher serve  # http://localhost:8080, API docs at /docs
+AUTH_DISABLED=true CONFIG_FILE=config.example.yaml changelog-watcher serve  # API on :8080 (docs at /docs); UI: docker compose
 changelog-watcher refresh                                # one-off refresh
 changelog-watcher report [--send] [--days N]
 
@@ -24,7 +24,7 @@ make push                                                # push both images
 make kind-load KIND_CLUSTER=lab                          # load both images into a kind cluster
 ```
 
-Local kind cluster with a locally built image: see `charts/values-kind.yaml` (header has the `make build kind-load` / helm steps) and the README section "Local kind cluster".
+Local kind cluster with a locally built image: see `charts/values-kind.yaml` (header has the `make build kind-load` / helm steps) and the "Local kind cluster" section of `docs/installation.md`.
 
 ## CI / releases
 
@@ -55,7 +55,7 @@ Key conventions:
 - **Seed** (`seed.py`): optional YAML (`CONFIG_FILE`) loaded at startup and by CLI commands. Accepted fields are derived from the Pydantic `*In` schemas in `schemas.py`, so a new schema field is automatically seedable. Only creates missing records unless `SEED_OVERWRITE=true`.
 - **Environment filters**: in `compute_statuses` (and its callers) `None` means all environments and `[]` means none; but `Webhook.environment_ids == []` means the webhook receives all environments. Don't mix the two.
 - **i18n**: English is the default language, Brazilian Portuguese the other one. Backend user-facing messages (API errors, source/Prometheus errors, report Markdown, webhook chat text, `/api/meta` labels) are written in English and wrapped in `i18n._()`, with the translation in `i18n._PT_BR`; the language comes from `APP_LANGUAGE`, overridden by `app_settings.language` (Settings page), cached in `i18n._current` (`create_app` resets it). The SPA uses `t("English text", {params})` with the catalog in `frontend/static/i18n.js`; module-level labels (STATUS, RELATION, EOL) are getters so they translate after `/api/meta` loads; static `index.html` text uses `data-i18n*` attributes. `tests/test_i18n.py` fails on any `_()`/`t()` string missing from its catalog. Logs and metric HELP texts are English only. Metric label values (statuses, age buckets like `>365d`) are language-neutral identifiers and are never translated (dashboards and alerts depend on them).
-- **Settings** come from env vars only (`config.Settings.from_env`, `lru_cache`d `get_settings()`). When adding a setting, also document it in the README table and, if relevant, `charts/changelog-watcher/values.yaml`.
+- **Settings** come from env vars only (`config.Settings.from_env`, `lru_cache`d `get_settings()`). When adding a setting, also document it in the `docs/configuration.md` table (and `docs/configuration.pt-BR.md`) and, if relevant, `charts/changelog-watcher/values.yaml`.
 
 ## Tests
 

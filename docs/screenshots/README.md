@@ -2,8 +2,8 @@
 
 🇺🇸 English · 🇧🇷 [Português](README.pt-BR.md)
 
-The images in `docs/*.png` (English, used by `README.md`) and `docs/pt-BR/*.png` (Portuguese,
-used by `README.pt-BR.md`) are generated from a demo database with synthetic data (releases,
+The images in `docs/*.png` (English, used by `README.md` and `docs/*.md`) and `docs/pt-BR/*.png`
+(Portuguese, used by `README.pt-BR.md` and `docs/*.pt-BR.md`) are generated from a demo database with synthetic data (releases,
 versions in use and history relative to today), with no network access and no real Prometheus.
 The **Discover in the cluster** screen uses a simulated answer of the `kube-prometheus-stack`
 scenario.
