@@ -15,9 +15,19 @@ def test_unexpected_source_failure_is_recorded(client):
         respx.get("https://api.github.com/repos/org/app/releases").mock(return_value=httpx.Response(200, text="<html>"))
         r = asyncio.run(run_refresh([pid], detect=False))
     assert r["projects_failed"] == 1
+    assert r["fatal"] is False  # a failing project is a warning, not a failed run
     with session_scope() as s:
         p = s.get(Project, pid)
         assert p.last_error and p.last_checked_at
+
+
+def test_crashed_refresh_is_fatal(client, monkeypatch):
+    async def boom(*a, **k):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr("changelog_watcher.refresh.detect_versions", boom)
+    r = asyncio.run(run_refresh())
+    assert r["fatal"] is True and r["success"] is False
 
 
 def test_deleted_project_is_skipped(client):

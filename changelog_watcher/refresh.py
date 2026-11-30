@@ -45,6 +45,7 @@ class RefreshState:
     finished_at: datetime | None = None
     duration_seconds: float | None = None
     success: bool | None = None
+    fatal: bool = False  # the run itself crashed (per-project/detection errors are only warnings)
     projects_ok: int = 0
     projects_failed: int = 0
     detections_ok: int = 0
@@ -189,6 +190,7 @@ async def run_refresh(project_ids: list[int] | None = None, detect: bool = True)
         STATE.running = True
         STATE.started_at = utcnow()
         STATE.errors = []
+        STATE.fatal = False
         STATE.projects_ok = STATE.projects_failed = STATE.new_releases = 0
         STATE.detections_ok = STATE.detections_failed = 0
         t0 = time.monotonic()
@@ -250,6 +252,7 @@ async def run_refresh(project_ids: list[int] | None = None, detect: bool = True)
         except Exception as exc:
             log.exception("refresh failed")
             STATE.success = False
+            STATE.fatal = True
             STATE.errors.append(_("general failure: {error}", error=exc))
             REFRESH_TOTAL.labels("error").inc()
         finally:

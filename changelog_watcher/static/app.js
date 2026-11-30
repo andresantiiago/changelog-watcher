@@ -421,8 +421,8 @@ async function pollRefresh() {
   S.refresh = st;
   renderRefreshInfo();
   if (st.running) { setTimeout(pollRefresh, 2000); return; }
-  const errs = st.projects_failed + st.detections_failed;
-  toast(t("Refresh finished: {n} new versions", { n: st.new_releases }) + (errs ? t(", {n} error(s)", { n: errs }) : ""), errs > 0, () => showError(st.errors.join("\n\n"), t("Refresh errors")));
+  // Per-project/detection errors are warnings (shown on each card); only a crashed run is an error here.
+  toast(st.fatal ? t("Refresh failed") : t("Refresh finished: {n} new versions", { n: st.new_releases }), st.fatal, () => showError(st.errors.join("\n\n"), t("Refresh errors")));
   await loadBase();
   route();
 }
@@ -436,7 +436,7 @@ function renderRefreshInfo() {
     btn.disabled = false; icon.classList.remove("spin"); $("span", btn).textContent = t("Check for updates");
   }
   $("#refresh-info").innerHTML = st?.finished_at
-    ? `${t("Last refresh {when}", { when: rel(st.finished_at) })}${st.success === false ? ` · <span class="err" data-err-refresh>${t("{n} error(s)", { n: st.errors.length })}</span>` : ""}`
+    ? `${t("Last refresh {when}", { when: rel(st.finished_at) })}${st.fatal ? ` · <span class="err" data-err-refresh>${t("Refresh failed")}</span>` : ""}`
     : "";
 }
 document.addEventListener("click", (e) => {
