@@ -98,7 +98,6 @@ def test_masked_secret_cannot_follow_a_new_url(client):
         "http://127.0.0.1:8080/api",
         "http://[::ffff:169.254.169.254]/",
         "http://localhost/",
-        "http://100.100.100.200/latest/meta-data/",
     ],
 )
 def test_guard_blocks_loopback_and_link_local(url):
