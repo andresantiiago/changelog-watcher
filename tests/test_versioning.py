@@ -16,7 +16,7 @@ from changelog_watcher.versioning import classify, image_repository, image_tag, 
         ("1.2.3.4", "1.2.3.4"),
         ("v12", "12.0.0"),
         ("0", "0.0.0"),
-        ("22.04", "22.4.0"),  # zero à esquerda com ponto é legítimo (Ubuntu)
+        ("22.04", "22.4.0"),  # dotted zero padding is legitimate (Ubuntu)
     ],
 )
 def test_parse(text, expected):
@@ -26,7 +26,7 @@ def test_parse(text, expected):
 def test_parse_invalid_and_pattern():
     assert parse_version("latest") is None
     assert parse_version("") is None
-    assert parse_version("v011") is None and parse_version("007") is None  # contador do CoreDNS, não major
+    assert parse_version("v011") is None and parse_version("007") is None  # CoreDNS counter, not a major
     assert str(parse_version("helm-chart-1.0.0", r"^helm-chart-(.*)$")) == "1.0.0"
     assert parse_version("app-1.0.0", r"^helm-chart-(.*)$") is None
     assert str(parse_version("x-v2.3.4", r"x-v(?P<version>.+)")) == "2.3.4"

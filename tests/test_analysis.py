@@ -26,8 +26,8 @@ def test_old_higher_versions_are_ignored():
     proj = SimpleNamespace(tag_pattern=None, version_scheme="semver", include_prerelease=False)
     coredns = [rel("v11.0.0", 2016), rel("v10.0.0", 2016), rel("v1.14.0", 2026), rel("v1.15.0", 2026, 10)]
     assert sorted(str(v) for v in project_versions(proj, coredns)) == ["1.14.0", "1.15.0"]
-    # Linha antiga mantida (13.x depois do 14.0): fica, porque há versões maiores recentes.
+    # Old line still maintained (13.x after 14.0): kept, since newer higher versions exist.
     pg = [rel("13.0.0", 2020), rel("14.0.0", 2021), rel("13.22.0", 2025), rel("18.0.0", 2025, 9)]
     assert len(project_versions(proj, pg)) == 4
-    # Major abandonada há mais de 2 anos enquanto a anterior segue: ignorada.
+    # Major abandoned 2+ years ago while the previous one goes on: ignored.
     assert "3.0.0" not in {str(v) for v in project_versions(proj, [rel("3.0.0", 2020), rel("2.9.0", 2025)])}

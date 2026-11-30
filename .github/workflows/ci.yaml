@@ -1,7 +1,7 @@
 name: ci
 
-# Testes de todo PR. O release.yaml reaproveita este workflow (workflow_call) antes de
-# publicar tag, imagem e release, então nada sai sem os testes passarem.
+# Tests for every PR. release.yaml reuses this workflow (workflow_call) before publishing
+# tag, image and release, so nothing ships without the tests passing.
 on:
   pull_request:
   workflow_call:
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write  # comentário com o resumo dos testes no PR
+      pull-requests: write  # PR comment with the test summary
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
@@ -22,21 +22,21 @@ jobs:
           python-version: "3.15"
           cache: pip
       - run: pip install -e ".[dev]"
-      - name: Testes
-        # Cobertura mínima em pyproject.toml ([tool.coverage.report] fail_under).
+      - name: Tests
+        # Minimum coverage in pyproject.toml ([tool.coverage.report] fail_under).
         run: pytest -v -rfE --junitxml=pytest.xml --cov --cov-report=
-      - name: Resumo dos testes
+      - name: Test summary
         if: always()
         run: |
           python3 .github/scripts/test_summary.py pytest.xml > summary.md
           if [ -f .coverage ]; then
-            { echo; echo "<details><summary>Cobertura: $(coverage report --format=total)%</summary>"; echo
+            { echo; echo "<details><summary>Coverage: $(coverage report --format=total)%</summary>"; echo
               coverage report --format=markdown --fail-under=0; echo; echo "</details>"; } >> summary.md
           fi
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Comentário no PR
+      - name: PR comment
         if: always() && github.event_name == 'pull_request'
-        continue-on-error: true  # PR de fork não tem permissão de escrita; não afeta o resultado
+        continue-on-error: true  # fork PRs have no write permission; doesn't affect the result
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -44,7 +44,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           MARK="<!-- changelog-watcher:test-summary -->"
-          { echo "$MARK"; cat summary.md; echo; echo "Commit \`${SHA:0:7}\` · [execução]($RUN)"; } | head -c 65000 > comment.md
+          { echo "$MARK"; cat summary.md; echo; echo "Commit \`${SHA:0:7}\` · [run]($RUN)"; } | head -c 65000 > comment.md
           ID=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARK\"))) | .id" | head -1)
           if [ -n "$ID" ]; then
@@ -64,18 +64,18 @@ jobs:
       - run: pip install -e ".[dev]" pip-audit
       - run: ruff check --output-format=github .
       - run: ruff format --check .
-      - name: Tipos (mypy, módulos em pyproject.toml)
+      - name: Types (mypy, modules in pyproject.toml)
         run: mypy
-      - name: Vulnerabilidades nas dependências
+      - name: Dependency vulnerabilities
         run: pip-audit --skip-editable
 
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build das imagens do backend e do frontend (sem publicar)
+      - name: Build the backend and frontend images (not pushed)
         run: make build
-      - name: Vulnerabilidades nas imagens (Trivy, HIGH/CRITICAL com correção disponível)
+      - name: Image vulnerabilities (Trivy, HIGH/CRITICAL with a fix available)
         run: |
           for img in ghcr.io/andresantiiago/changelog-watcher:local ghcr.io/andresantiiago/changelog-watcher-frontend:local; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 \
@@ -88,11 +88,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v4
       - run: helm lint charts/changelog-watcher
-      - name: pvc gera StatefulSet; inMemory gera Deployment
+      - name: pvc renders a StatefulSet; inMemory a Deployment
         run: |
           helm template ci charts/changelog-watcher | grep -q "^kind: StatefulSet"
           helm template ci charts/changelog-watcher -f charts/values-kind.yaml | grep -q "^kind: Deployment"
-      - name: Imagens padrão (global.image) e locais (values-kind.yaml)
+      - name: Default (global.image) and local (values-kind.yaml) images
         run: |
           C=charts/changelog-watcher
           APP=$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' $C/Chart.yaml)
@@ -103,7 +103,7 @@ jobs:
           OUT=$(helm template ci $C -f charts/values-kind.yaml)
           echo "$OUT" | grep -qx '          image: "ghcr.io/andresantiiago/changelog-watcher:local"'
           echo "$OUT" | grep -qx '          image: "ghcr.io/andresantiiago/changelog-watcher-frontend:local"'
-      - name: Manifests válidos (kubeconform, CRDs pelo datreeio/CRDs-catalog)
+      - name: Valid manifests (kubeconform, CRDs from datreeio/CRDs-catalog)
         run: |
           set -o pipefail
           C=charts/changelog-watcher
@@ -144,7 +144,7 @@ jobs:
           echo "$OUT" | grep -q 'claimName: data'
           echo "$OUT" | grep -q 'name: cw-auth, key: AUTH_PASSWORD'
           echo "$OUT" | grep -q 'secretName: cw-tls'
-          # IngressRoute (Traefik) e HTTPRoute (Gateway API); casos inválidos falham com a mensagem certa
+          # IngressRoute (Traefik) and HTTPRoute (Gateway API); invalid cases fail with the right message
           helm template ci $C --set ingress.enabled=true --set ingress.type=ingressroute \
             --set 'ingress.ingressRoute.entryPoints[0]=websecure' --set ingress.ingressRoute.tls.secretName=cw-tls | kc
           helm template ci $C --set ingress.enabled=true --set ingress.type=httproute \
@@ -154,7 +154,7 @@ jobs:
           fails 'must not contain backticks' --set ingress.enabled=true --set ingress.type=ingressroute \
             --set 'ingress.hosts[0].host=a`) || PathPrefix(`/' --set 'ingress.hosts[0].paths[0].path=/' \
             --set 'ingress.hosts[0].paths[0].pathType=Prefix'
-          # frontend: Ingress aponta para o nginx, que o NetworkPolicy deixa chegar no backend
+          # frontend: Ingress points at nginx, which the NetworkPolicy lets reach the backend
           OUT=$(helm template ci $C --set frontend.enabled=true --set ingress.enabled=true \
             --set networkPolicy.prometheus.enabled=true --set metrics.serviceMonitor.enabled=true)
           echo "$OUT" | kc
@@ -170,16 +170,16 @@ jobs:
       - uses: helm/kind-action@v1.15.2
         with:
           cluster_name: ci
-      - name: Imagens locais carregadas no kind
+      - name: Local images loaded into kind
         run: |
           make build kind-load KIND_CLUSTER=ci
-      - name: Instala o chart com values-kind.yaml (frontend ligado por padrão)
-        # sem ingress (o kind do CI não tem Traefik) e sem refresh na subida (não depende de rede externa)
+      - name: Install the chart with values-kind.yaml (frontend on by default)
+        # no ingress (CI kind has no Traefik) and no startup refresh (no external network needed)
         run: |
           helm install changelog-watcher charts/changelog-watcher -n cw --create-namespace \
             -f charts/values-kind.yaml --set ingress.enabled=false --set config.refreshOnStartup=false \
             --wait --timeout 5m
-      - name: API responde com auth e o seed foi carregado
+      - name: API answers with auth and the seed was loaded
         run: |
           PASS=$(kubectl -n cw get secret changelog-watcher-secrets -o jsonpath='{.data.AUTH_PASSWORD}' | base64 -d)
           kubectl -n cw port-forward svc/changelog-watcher 8080:80 &
@@ -187,7 +187,7 @@ jobs:
           curl -sf http://127.0.0.1:8080/readyz
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/environments)" = 401
           curl -sf -u "admin:$PASS" http://127.0.0.1:8080/api/environments | grep -q '"name":"kind-lab"'
-      - name: UI pelo frontend (nginx), com a API pelo proxy
+      - name: UI through the frontend (nginx), API through the proxy
         run: |
           PASS=$(kubectl -n cw get secret changelog-watcher-secrets -o jsonpath='{.data.AUTH_PASSWORD}' | base64 -d)
           kubectl -n cw port-forward svc/changelog-watcher-frontend 8081:80 &
@@ -197,10 +197,10 @@ jobs:
           curl -sf -u "admin:$PASS" $U/ | grep -q '/static/app.js'
           curl -sfI -u "admin:$PASS" $U/ | grep -qi "content-security-policy:.*script-src 'self' 'sha256-"
           curl -sfI -u "admin:$PASS" $U/static/app.js | grep -qi 'content-security-policy'
-          test "$(curl -s -o /dev/null -w '%{http_code}' $U/metrics)" = 404  # só o ServiceMonitor, direto no backend
+          test "$(curl -s -o /dev/null -w '%{http_code}' $U/metrics)" = 404  # only the ServiceMonitor, straight to the backend
           curl -sf -u "admin:$PASS" $U/api/environments | grep -q '"name":"kind-lab"'
           curl -sf $U/readyz
-      - name: Diagnóstico
+      - name: Diagnostics
         if: failure()
         run: |
           kubectl -n cw get all

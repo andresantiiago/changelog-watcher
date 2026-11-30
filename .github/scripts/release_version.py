@@ -1,40 +1,40 @@
-"""Decide as próximas versões da imagem e do chart e sincroniza pyproject.toml e Chart.yaml.
+"""Decide the next image and chart versions and sync pyproject.toml and Chart.yaml.
 
-Dois componentes, cada um com sua tag e só os seus arquivos:
+Two components, each with its own tag and only its own files:
 
-- **imagem** (``changelog_watcher/``, ``Dockerfile``, ``.dockerignore``, ``pyproject.toml``): tag
-  ``vX.Y.Z``, imagem no GHCR e release; atualiza ``version`` do pyproject.toml (PEP 440, sem ``v``)
-  e ``appVersion`` do Chart.yaml.
-- **chart** (``charts/changelog-watcher/`` e ``frontend/``, que tem a UI): tag ``chart-vX.Y.Z``,
-  release e a imagem do frontend com a versão do chart (tag padrão do frontend no chart); atualiza
-  ``version`` do Chart.yaml. Assim uma mudança só de UI não gera imagem do backend nem o reinicia.
-  Uma nova imagem muda o ``appVersion`` (imagem padrão do chart), então também gera uma versão do
-  chart (patch, se o chart em si não mudou).
+- **image** (``changelog_watcher/``, ``Dockerfile``, ``.dockerignore``, ``pyproject.toml``): tag
+  ``vX.Y.Z``, GHCR image and release; updates the pyproject.toml ``version`` (PEP 440, no ``v``)
+  and the Chart.yaml ``appVersion``.
+- **chart** (``charts/changelog-watcher/`` and ``frontend/``, which holds the UI): tag ``chart-vX.Y.Z``,
+  release and the frontend image with the chart version (the chart's default frontend tag); updates
+  the Chart.yaml ``version``. So a UI-only change neither builds a backend image nor restarts it.
+  A new image changes ``appVersion`` (the chart's default image), so it also bumps the chart
+  (patch, if the chart itself didn't change).
 
-O resto (docs, testes, CI) não gera versão: README e ``docs/`` entram nas notas da próxima
-release. Antes da separação as tags ``vX.Y.Z`` valiam para os dois; sem nenhuma tag
-``chart-v*``, o chart parte da última ``vX.Y.Z``.
+Everything else (docs, tests, CI) never releases: README and ``docs/`` go into the next
+release's notes. Before the split, ``vX.Y.Z`` tags covered both; with no ``chart-v*`` tag
+yet, the chart starts from the last ``vX.Y.Z``.
 
-``--changes``: grava ``changes-<componente>.txt`` (commits, arquivos e diff truncado
-desde a última tag do componente) para cada componente com mudanças, que o Copilot resume em
-``copilot-<componente>.txt`` (notas da release). Escreve ``any=true|false`` em $GITHUB_OUTPUT.
+``--changes``: writes ``changes-<component>.txt`` (commits, files and truncated diff since
+the component's last tag) for each changed component, which Copilot summarizes into
+``copilot-<component>.txt`` (release notes). Writes ``any=true|false`` to $GITHUB_OUTPUT.
 
-Merge na main (sem argumento), para cada componente com mudanças; $HEAD_BRANCH é a branch do PR:
-1. Branch ``release-vX.Y.Z``: a versão é ``vX.Y.Z``. A imagem falha se ela não for maior que a
-   última tag final; o chart, nesse caso, só incrementa o patch.
-2. Outra branch (ou push direto): bugfix. Se a versão declarada (pyproject.toml/``appVersion``
-   para a imagem, ``version`` do Chart.yaml para o chart) ou, só na imagem, a de uma tag
-   ``vX.Y.Z-rcN`` for maior que a última tag final, usa a maior delas sempre sem o sufixo: o
-   merge na main é a versão final (v0.2.0-rc3 -> v0.2.0). Senão incrementa o patch.
+Merge to main (no argument), for each changed component; $HEAD_BRANCH is the PR's branch:
+1. Branch ``release-vX.Y.Z``: the version is ``vX.Y.Z``. The image fails if it is not above the
+   last final tag; the chart then just bumps the patch.
+2. Any other branch (or a direct push): bugfix. If the declared version (pyproject.toml/``appVersion``
+   for the image, Chart.yaml ``version`` for the chart) or, for the image only, that of a
+   ``vX.Y.Z-rcN`` tag is above the last final tag, use the highest of them, always without the
+   suffix: the merge to main is the final version (v0.2.0-rc3 -> v0.2.0). Otherwise bump the patch.
 
-Tag de release candidate da imagem (argumento ``vX.Y.Z-rcN``): só valida e grava essa versão
-nos arquivos da imagem, para ela reportar a versão certa (sem commit).
+Image release candidate tag (argument ``vX.Y.Z-rcN``): only validates and writes that version
+to the image files, so it reports the right version (no commit).
 
-Escreve ``app_version``, ``chart_version`` (tag da imagem do frontend), ``chart_tag``, ``changed``,
-``prerelease``, ``app_notes`` e ``chart_notes`` em $GITHUB_OUTPUT (ou stdout); versão vazia = sem
-release. Sem notas do Copilot,
-as notas são os assuntos dos commits do componente desde a sua última tag (``--generate-notes``
-partiria da release anterior por data, que pode ser a do outro componente).
+Writes ``app_version``, ``chart_version`` (frontend image tag), ``chart_tag``, ``changed``,
+``prerelease``, ``app_notes`` and ``chart_notes`` to $GITHUB_OUTPUT (or stdout); empty version = no
+release. Without Copilot notes,
+the notes are the subjects of the component's commits since its last tag (``--generate-notes``
+would start from the previous release by date, which may belong to the other component).
 """
 
 from __future__ import annotations
@@ -49,17 +49,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
 CHART = ROOT / "charts/changelog-watcher/Chart.yaml"
-PATHS = {  # pathspecs do git: o que gera versão e entra nas notas
+PATHS = {  # git pathspecs: what releases and goes into the notes
     "app": ("changelog_watcher", "Dockerfile", ".dockerignore", "pyproject.toml"),
     "chart": ("charts/changelog-watcher", "frontend"),
 }
-LABELS = {"app": "imagem da aplicação", "chart": "chart Helm e imagem do frontend (UI)"}
+LABELS = {"app": "application image", "chart": "Helm chart and frontend image (UI)"}
 DOC_PATHS = ("README.md", "README.pt-BR.md", "docs")
 CHART_TAG = "chart-"
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 RC = re.compile(r"^v?(\d+\.\d+\.\d+)-?rc\.?\d+$")  # v0.2.0-rc1, 0.2.0rc1 (PEP 440)
 RELEASE_BRANCH = re.compile(r"^release-(v\d+\.\d+\.\d+)$")
-MAX_CHANGES = 60_000  # cabe num argumento de linha de comando (limite de 128 KiB)
+MAX_CHANGES = 60_000  # fits in a command-line argument (128 KiB limit)
 
 
 def parse(text: str | None) -> tuple[int, int, int] | None:
@@ -68,7 +68,7 @@ def parse(text: str | None) -> tuple[int, int, int] | None:
 
 
 def base(text: str | None) -> tuple[int, int, int] | None:
-    """Versão final de um vX.Y.Z ou vX.Y.Z-rcN."""
+    """Final version of a vX.Y.Z or vX.Y.Z-rcN."""
     m = RC.match((text or "").strip())
     return parse(m.group(1) if m else text)
 
@@ -78,12 +78,12 @@ def fmt(v: tuple[int, int, int]) -> str:
 
 
 def read_ai(text: str) -> str:
-    """Resposta do Copilot -> notas (sem cercas de código)."""
+    """Copilot answer -> notes (no code fences)."""
     return "\n".join(ln for ln in text.strip().splitlines() if not ln.strip().startswith("```")).strip()
 
 
 def release_branch() -> str | None:
-    """vX.Y.Z de um PR vindo de ``release-vX.Y.Z``; None para outras branches (bugfix)."""
+    """vX.Y.Z of a PR from ``release-vX.Y.Z``; None for other branches (bugfix)."""
     m = RELEASE_BRANCH.match(os.environ.get("HEAD_BRANCH", ""))
     return m.group(1) if m else None
 
@@ -110,7 +110,7 @@ def _set(path: Path, pattern: str, value: str) -> bool:
 
 
 def pep440(version: str) -> str:
-    """v0.2.0-rc1 -> 0.2.0rc1 (forma canônica do pip)."""
+    """v0.2.0-rc1 -> 0.2.0rc1 (pip's canonical form)."""
     return re.sub(r"-?rc\.?", "rc", version.removeprefix("v"))
 
 
@@ -135,11 +135,11 @@ def last_final_tag(prefix: str = "") -> str | None:
 
 def last_tags() -> dict[str, str | None]:
     app = last_final_tag()
-    return {"app": app, "chart": last_final_tag(CHART_TAG) or app}  # tags vX.Y.Z antigas valiam para os dois
+    return {"app": app, "chart": last_final_tag(CHART_TAG) or app}  # old vX.Y.Z tags covered both
 
 
 def _since(tag: str | None) -> str:
-    return tag or _git("rev-list", "--max-parents=0", "HEAD").split()[0]  # 1ª release: desde o 1º commit
+    return tag or _git("rev-list", "--max-parents=0", "HEAD").split()[0]  # 1st release: since the 1st commit
 
 
 def changed(component: str, tag: str | None) -> bool:
@@ -158,9 +158,9 @@ def write_changes() -> bool:
         any_changes = True
         start, paths = _since(tag), (*PATHS[component], *DOC_PATHS)
         text = (
-            f"Componente: {LABELS[component]}\n\n"
-            f"Commits desde {tag or 'o início'}:\n{_git('log', '--format=- %s%n%b', f'{start}..HEAD', '--', *paths)}\n\n"
-            f"Arquivos alterados:\n{_git('diff', '--stat', start, 'HEAD', '--', *paths)}\n\n"
+            f"Component: {LABELS[component]}\n\n"
+            f"Commits since {tag or 'the start'}:\n{_git('log', '--format=- %s%n%b', f'{start}..HEAD', '--', *paths)}\n\n"
+            f"Changed files:\n{_git('diff', '--stat', start, 'HEAD', '--', *paths)}\n\n"
             f"Diff:\n{_git('diff', start, 'HEAD', '--', *paths)}"
         )
         Path(f"changes-{component}.txt").write_text(text[:MAX_CHANGES])
@@ -182,13 +182,13 @@ def _ai(component: str) -> str:
 
 
 def plan() -> dict[str, str]:
-    """Versões (vazio = sem release) e notas de cada componente desde a última tag."""
+    """Versions (empty = no release) and notes of each component since its last tag."""
     declared, tags, release = _declared(), last_tags(), release_branch()
     out = {"app_version": "", "chart_version": "", "app_notes": "", "chart_notes": ""}
     if changed("app", tags["app"]):
         if release and tags["app"] and parse(release) <= parse(tags["app"]):
-            sys.exit(f"branch release-{release}: a versão precisa ser maior que a última tag {tags['app']}")
-        rc_tags = [] if release else _git("tag", "--list", "v*").split()  # rc pode estar fora da main (squash)
+            sys.exit(f"branch release-{release}: the version must be above the last tag {tags['app']}")
+        rc_tags = [] if release else _git("tag", "--list", "v*").split()  # rc may be off main (squash)
         out["app_version"] = next_version([release] if release else declared["app"], tags["app"], rc_tags)
         out["app_notes"] = _ai("app") or commit_log("app", tags["app"], "- %s")
     chart_changed = changed("chart", tags["chart"])
@@ -196,7 +196,7 @@ def plan() -> dict[str, str]:
         notes = (_ai("chart") or commit_log("chart", tags["chart"], "- %s")) if chart_changed else ""
         out["chart_version"] = next_version([release] if release else declared["chart"], tags["chart"])
         if out["app_version"]:
-            notes = f"{notes}\n- Atualiza a imagem padrão (appVersion) para {out['app_version']}".strip()
+            notes = f"{notes}\n- Update the default image (appVersion) to {out['app_version']}".strip()
         out["chart_notes"] = notes
     return out
 
@@ -211,9 +211,9 @@ def _emit(text: str) -> None:
 def main(argv: list[str]) -> None:
     if argv[:1] == ["--changes"]:
         return _emit(f"any={str(write_changes()).lower()}\n")
-    if argv:  # build de uma tag de release candidate da imagem
+    if argv:  # build of an image release candidate tag
         if not argv[0].startswith("v") or not RC.match(argv[0]):
-            sys.exit(f"tag inválida: {argv[0]} (esperado vX.Y.Z-rcN)")
+            sys.exit(f"invalid tag: {argv[0]} (expected vX.Y.Z-rcN)")
         notes = _ai("app") or commit_log("app", last_final_tag(), "- %s")
         result = {"app_version": argv[0], "chart_version": "", "app_notes": notes, "chart_notes": ""}
         prerelease = True

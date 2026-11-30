@@ -1,4 +1,4 @@
-"""Resumo do pytest (JUnit XML) em Markdown para o $GITHUB_STEP_SUMMARY.
+"""pytest summary (JUnit XML) as Markdown for $GITHUB_STEP_SUMMARY.
 
 python3 .github/scripts/test_summary.py pytest.xml >> "$GITHUB_STEP_SUMMARY"
 """
@@ -9,7 +9,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-STATUS = {"failure": "❌ falhou", "error": "💥 erro", "skipped": "⏭️ ignorado", None: "✅ passou"}
+STATUS = {"failure": "❌ failed", "error": "💥 error", "skipped": "⏭️ skipped", None: "✅ passed"}
 
 
 def summarize(xml_text: str) -> str:
@@ -30,16 +30,16 @@ def summarize(xml_text: str) -> str:
             )
     total = sum(counts.values())
     head = (
-        "## Testes\n\n"
-        f"**{total}** testes: ✅ {counts[None]} passaram · ❌ {counts['failure']} falharam · "
-        f"💥 {counts['error']} com erro · ⏭️ {counts['skipped']} ignorados\n"
+        "## Tests\n\n"
+        f"**{total}** tests: ✅ {counts[None]} passed · ❌ {counts['failure']} failed · "
+        f"💥 {counts['error']} errors · ⏭️ {counts['skipped']} skipped\n"
     )
     parts = [head]
     if problems:
-        parts += ["### Falhas\n", *problems, ""]
+        parts += ["### Failures\n", *problems, ""]
     parts += [
-        "<details><summary>Todos os testes</summary>\n",
-        "| Resultado | Teste | Tempo |",
+        "<details><summary>All tests</summary>\n",
+        "| Result | Test | Time |",
         "|---|---|---|",
         *rows,
         "</details>",
@@ -49,8 +49,8 @@ def summarize(xml_text: str) -> str:
 
 def main(path: str) -> None:
     file = Path(path)
-    if not file.exists():  # pytest não chegou a rodar (erro de instalação/coleta)
-        sys.stdout.write("## Testes\n\n💥 Relatório não gerado: veja o log do passo de testes.\n")
+    if not file.exists():  # pytest never ran (install/collection error)
+        sys.stdout.write("## Tests\n\n💥 Report not generated: see the test step log.\n")
         return
     sys.stdout.write(summarize(file.read_text()))
 

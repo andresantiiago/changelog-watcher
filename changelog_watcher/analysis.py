@@ -33,7 +33,7 @@ AGE_BUCKETS = [
     ("180-365d", 180, 365),
     (">365d", 365, None),
 ]
-# ponytail: limite fixo; vira setting se algum projeto precisar de outro valor.
+# ponytail: fixed limit; becomes a setting if a project needs another value.
 STALE_AFTER = timedelta(days=730)
 
 

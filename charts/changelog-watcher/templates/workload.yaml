@@ -1,6 +1,6 @@
 {{- $type := .Values.persistence.type -}}
 {{- if not (has $type (list "pvc" "inMemory")) }}
-{{- fail (printf "persistence.type deve ser \"pvc\" ou \"inMemory\" (recebido: %q)" $type) }}
+{{- fail (printf "persistence.type must be \"pvc\" or \"inMemory\" (got: %q)" $type) }}
 {{- end }}
 {{- if or .Values.podLabels .Values.podAnnotations }}
 {{- fail "podLabels/podAnnotations moved to global.* (all pods), backend.* and frontend.*" }}

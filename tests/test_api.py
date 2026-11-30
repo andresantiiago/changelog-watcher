@@ -271,9 +271,9 @@ def test_settings_and_logs(client):
     assert client.get("/api/meta").json()["schedule"]["refresh_interval_minutes"] == 30
     import logging
 
-    logging.getLogger("changelog_watcher.test").warning("falha de teste")
-    logs = client.get("/api/logs?level=warning&q=teste").json()
-    assert logs and logs[0]["message"] == "falha de teste"
+    logging.getLogger("changelog_watcher.test").warning("test failure")
+    logs = client.get("/api/logs?level=warning&q=test").json()
+    assert logs and logs[0]["message"] == "test failure"
 
 
 def test_unknown_environment_filter_is_empty(client, seeded):

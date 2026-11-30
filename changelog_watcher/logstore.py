@@ -7,8 +7,8 @@ import traceback
 from collections import deque
 from datetime import UTC, datetime
 
-# ponytail: só em memória, perdido ao reiniciar (o histórico fica nos logs do pod);
-# persistir se a UI precisar de linhas mais antigas.
+# ponytail: in memory only, lost on restart (history stays in the pod logs);
+# persist it if the UI ever needs older lines.
 RECORDS: deque[dict] = deque(maxlen=5000)
 
 
