@@ -2,8 +2,8 @@
 
 🇺🇸 [English](README.md) · 🇧🇷 Português
 
-As imagens em `docs/*.png` (inglês, usadas no `README.md`) e `docs/pt-BR/*.png` (português,
-usadas no `README.pt-BR.md`) são geradas a partir de um banco de demonstração com dados
+As imagens em `docs/*.png` (inglês, usadas no `README.md` e em `docs/*.md`) e `docs/pt-BR/*.png`
+(português, usadas no `README.pt-BR.md` e em `docs/*.pt-BR.md`) são geradas a partir de um banco de demonstração com dados
 sintéticos (releases, versões em uso e histórico relativos à data de hoje), sem acesso à rede
 nem a um Prometheus de verdade. A tela **Descobrir no cluster** usa uma resposta simulada do
 cenário `kube-prometheus-stack`.
