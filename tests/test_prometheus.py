@@ -479,3 +479,20 @@ def test_instant_query_non_json_is_prometheus_error():
         assert "invalid" in str(exc)
     else:
         raise AssertionError("expected error")
+
+
+def test_suggest_picks_the_same_workload_whatever_the_series_order():
+    workloads = [
+        {"kind": "pod", "name": "debug", "containers": ["argocd"]},
+        {"kind": "deployment", "name": "argocd-repo-server", "containers": ["repo-server"]},
+        {"kind": "deployment", "name": "argocd-server", "containers": ["server"]},
+    ]
+    refs = [{"kind": w["kind"], "workload": w["name"], "container": w["containers"][0]} for w in workloads]
+    group = {"namespace": "argocd", "release": "argocd", "workloads": workloads}
+    for containers in (refs, refs[::-1]):
+        sg = prom._suggest(group, {"repository": "quay.io/argoproj/argocd", "containers": containers})
+        assert (sg["detection_mode"], sg["workload_kind"], sg["workload_name"]) == (
+            "workload",
+            "deployment",
+            "argocd-server",
+        )

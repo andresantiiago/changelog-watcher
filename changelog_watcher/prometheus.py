@@ -236,7 +236,9 @@ def _suggest(group: dict, comp: dict) -> dict:
     DaemonSet running it (a Helm release name may match neither pod names nor labels), pinned by
     ``container_name`` when that workload's pods run several containers."""
     repo = comp["repository"] or ""
-    ref = comp["containers"][0]
+    # Stable choice (Prometheus returns series in no set order): a real workload, the shortest name
+    # (argocd-server over argocd-repo-server), then alphabetical.
+    ref = min(comp["containers"], key=lambda r: (r["kind"] not in _POD_SUFFIX, len(r["workload"]), r["workload"]))
     if ref["kind"] in _POD_SUFFIX:
         out = {
             "name": ref["workload"],
