@@ -1,4 +1,4 @@
-# Mantém o digest das imagens base (Dockerfile e frontend/Dockerfile) atualizado.
+# Keeps the base image digests (Dockerfile and frontend/Dockerfile) up to date.
 version: 2
 updates:
   - package-ecosystem: docker

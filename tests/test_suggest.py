@@ -155,7 +155,7 @@ def test_suggest_source_only_public_registries(client):
         )
         client.get("/api/suggest-source", params={"image": "10.0.0.5:5000/org/app:1"})
         client.get("/api/suggest-source", params={"image": "ghcr.io/org/app:1"})
-    assert not internal.called and not metadata.called  # registry fora da lista e realm de outro domínio
+    assert not internal.called and not metadata.called  # registry not listed and realm on another domain
 
 
 def test_chart_name():
@@ -163,7 +163,7 @@ def test_chart_name():
 
     assert chart_name("argo-cd-5.46.7") == "argo-cd"
     assert chart_name("app-1.2.3-rc.1") == "app"
-    assert chart_name("k8s-1.2.0-exporter-0.3.1") == "k8s-1.2.0-exporter"  # só o último -X.Y.Z é versão
+    assert chart_name("k8s-1.2.0-exporter-0.3.1") == "k8s-1.2.0-exporter"  # only the last -X.Y.Z is the version
 
 
 def _hub_search(mock, query, results):
@@ -204,8 +204,8 @@ def test_suggest_source_internal_mirror_of_official_image(client):
         )
         r = client.get("/api/suggest-source", params={"name": "frontend", "image": "registry.intranet/nginx:1.30.0"})
     assert [(c["source_type"], c["repository"]) for c in r.json()["candidates"]] == [
-        ("dockerhub", "nginx"),  # mesma tag existe na imagem oficial
-        ("github_releases", "nginx/nginx"),  # busca pelo nome da imagem; x/frontend (★ 3) é ruído
+        ("dockerhub", "nginx"),  # same tag exists in the official image
+        ("github_releases", "nginx/nginx"),  # search by image name; x/frontend (★ 3) is noise
     ]
 
 
@@ -230,11 +230,11 @@ def test_suggest_source_internal_mirror_label(client):
             ("github_releases", "stefanprodan/podinfo"),
             ("dockerhub", "stefanprodan/podinfo"),
         ]
-        _hub_image(mock, "fulano/pagamentos-api", "2.3.1", {})  # existe, mas é pessoal (poucos pulls)
+        _hub_image(mock, "fulano/pagamentos-api", "2.3.1", {})  # exists, but personal (few pulls)
         mock.get(host="registry-1.docker.io").mock(return_value=httpx.Response(401))  # time/pagamentos-api
         _hub_search(
             mock, "pagamentos-api", [{"repo_name": "fulano/pagamentos-api", "pull_count": 300}]
-        )  # imagem pessoal: ignorada
+        )  # personal image: ignored
         r = client.get("/api/suggest-source", params={"image": "registry.intranet/time/pagamentos-api:2.3.1"})
         assert r.json()["candidates"] == []
 
@@ -247,4 +247,4 @@ def test_public_refs_keeps_original_registry_in_path():
     assert asyncio.run(_public_refs(None, "harbor.corp/proxy/quay.io/prometheus/prometheus:v3.1.0")) == [
         "quay.io/prometheus/prometheus:v3.1.0"
     ]
-    assert asyncio.run(_public_refs(None, "ghcr.io/org/app:1")) == []  # já é pública
+    assert asyncio.run(_public_refs(None, "ghcr.io/org/app:1")) == []  # already public

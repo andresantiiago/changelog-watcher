@@ -10,17 +10,17 @@ dist/
 pytest.xml
 *.log
 
-# Segredos locais
+# Local secrets
 .env
 .env.*
 
-# Dados locais do changelog-watcher
+# changelog-watcher local data
 data/
 *.db
 *.db-shm
 *.db-wal
 
-# Ferramentas / SO
+# Tools / OS
 .claude/worktrees/
 .DS_Store
 .impeccable/

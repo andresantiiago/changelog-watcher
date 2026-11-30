@@ -29,8 +29,8 @@ _MANIFEST_TYPES = ", ".join(
     )
 )
 _REPO_URL = re.compile(r"^https?://(github\.com|gitlab\.com)/([\w.-]+(?:/[\w.-]+)+)$")
-# ponytail: só registries públicos, para a API não servir de proxy para a rede interna (SSRF);
-# uma setting com registries extras se registries privados com acesso anônimo fizerem falta.
+# ponytail: public registries only, so the API never proxies into the internal network (SSRF);
+# a setting for extra registries if anonymous private registries are ever needed.
 _REGISTRIES = {
     "registry-1.docker.io",
     "ghcr.io",
@@ -42,9 +42,9 @@ _REGISTRIES = {
     "registry.gitlab.com",
     "docker.elastic.co",
 }
-_LOOKUP_TIMEOUT = 15.0  # s por consulta (a da imagem faz até 5 requisições em sequência)
-_MIN_STARS = 50  # busca no GitHub: abaixo disso é quase sempre repositório pessoal de mesmo nome
-_MIN_PULLS = 100_000  # imagem do Docker Hub candidata a original de um mirror interno
+_LOOKUP_TIMEOUT = 15.0  # s per lookup (the image one makes up to 5 sequential requests)
+_MIN_STARS = 50  # GitHub search: below this it's nearly always a same-name personal repo
+_MIN_PULLS = 100_000  # Docker Hub image that may be the original of an internal mirror
 
 
 def _candidate(source_type: str, repository: str, reason: str, **extra) -> dict:
@@ -63,7 +63,7 @@ def _from_repo_url(url: str, reason: str) -> dict | None:
 
 
 def chart_name(chart: str | None) -> str | None:
-    """helm.sh/chart label "argo-cd-5.46.7" -> "argo-cd" (a versão é o último -X.Y.Z)."""
+    """helm.sh/chart label "argo-cd-5.46.7" -> "argo-cd" (the version is the last -X.Y.Z)."""
     return re.sub(r"^(.*)-v?\d+\.\d+\.\d+\S*$", r"\1", chart) if chart else None
 
 
@@ -98,19 +98,19 @@ async def _image_labels(client: httpx.AsyncClient, image: str) -> dict:
             realm_host = realm.hostname or ""
             if realm.scheme == "https" and (
                 realm_host == domain or realm_host.endswith(f".{domain}")
-            ):  # token só no domínio do registry
+            ):  # token only on the registry's domain
                 token = await client.get(realm.geturl(), params=params)
                 if token.is_success:
                     headers["Authorization"] = f"Bearer {token.json().get('token') or token.json().get('access_token')}"
                     resp = await client.get(url, headers=headers)
-        if resp.status_code in (401, 403, 404):  # Docker Hub responde 401 para repositório inexistente
+        if resp.status_code in (401, 403, 404):  # Docker Hub answers 401 for a missing repository
             raise _NotFound(image)
         return resp.raise_for_status()
 
     ref = image.partition("@")[2] or image_tag(image) or "latest"
     manifest = (await get(f"{base}/manifests/{ref}")).json()
     if "manifests" in manifest:  # multi-arch index: any platform carries the same labels
-        items = [m for m in manifest["manifests"] if m.get("platform", {}).get("os") != "unknown"]  # sem attestations
+        items = [m for m in manifest["manifests"] if m.get("platform", {}).get("os") != "unknown"]  # no attestations
         pick = next((m for m in items if m.get("platform", {}).get("architecture") == "amd64"), items[0])
         manifest = (await get(f"{base}/manifests/{pick['digest']}")).json()
     config = (await get(f"{base}/blobs/{manifest['config']['digest']}")).json()
@@ -154,7 +154,7 @@ async def _public_refs(client: httpx.AsyncClient, image: str) -> list[str]:
         for r in resp.json().get("results", [])
         if r["repo_name"].rsplit("/", 1)[-1] == parts[-1]
         and (r.get("is_official") or (r.get("pull_count") or 0) >= _MIN_PULLS)
-    ]  # sem imagens pessoais
+    ]  # no personal images
     hits.sort(key=lambda r: (bool(r.get("is_official")), r.get("pull_count") or 0), reverse=True)
     refs += [r["repo_name"] + ref for r in hits[:2]]
     return list(dict.fromkeys(refs))
@@ -186,9 +186,9 @@ async def _artifacthub(client: httpx.AsyncClient, chart: str) -> list[dict]:
         p
         for p in resp.json().get("packages", [])
         if p.get("name") == chart
-        and p["repository"]["url"].startswith("http")  # helm_index lê index.yaml via HTTP
+        and p["repository"]["url"].startswith("http")  # helm_index reads index.yaml over HTTP
         and (p["repository"].get("official") or (p.get("stars") or 0) >= 5)
-    ]  # "verificado" só diz que o dono é o dono
+    ]  # "verified" only says the owner is the owner
     hits.sort(
         key=lambda p: (
             bool(p["repository"].get("official")),
@@ -244,7 +244,7 @@ async def suggest_sources(
 
     lookups = [_image_source(client, image), _mirror_source(client, image)] if image else []
     lookups += [_artifacthub(client, t) for t in terms] + [_github_search(client, settings, t) for t in terms]
-    # Best effort: rede, rate limit, imagem privada ou payload inesperado só tiram candidatos.
+    # Best effort: network, rate limit, private image or odd payload only drop candidates.
     results = await asyncio.gather(*(asyncio.wait_for(c, _LOOKUP_TIMEOUT) for c in lookups), return_exceptions=True)
     for r in results:
         if isinstance(r, Exception):
