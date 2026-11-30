@@ -76,3 +76,22 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/* Pod labels/annotations: global.<key> merged with the component's (the component wins on the
+     same key), without the selector keys, which can never be overridden.
+     Usage: include "cw.podMeta" (list $ "podLabels" .Values.backend) */}}
+{{- define "cw.podMeta" -}}
+{{- $root := index . 0 -}}{{- $key := index . 1 -}}{{- $component := index . 2 -}}
+{{- $merged := merge (deepCopy (index $component $key | default dict)) (index $root.Values.global $key | default dict) -}}
+{{- with omit $merged "app.kubernetes.io/name" "app.kubernetes.io/instance" }}{{ toYaml . }}{{ end -}}
+{{- end -}}
+
+{{/* registry/repository:tag; an empty registry or repository falls back to global.image.
+     Usage: include "cw.image" (list $ .Values.image <default repository> <default tag>) */}}
+{{- define "cw.image" -}}
+{{- $root := index . 0 -}}{{- $image := index . 1 -}}
+{{- $registry := $image.registry | default $root.Values.global.image.registry -}}
+{{- $repository := $image.repository | default (index . 2) -}}
+{{- if regexMatch "^([^/]*[.:][^/]*|localhost)/" $repository }}{{ fail (printf "image repository %q includes a registry: put it in image.registry/frontend.image.registry (or global.image.registry)" $repository) }}{{ end -}}
+{{- printf "%s%s:%s" (ternary (printf "%s/" $registry) "" (ne $registry "")) $repository ($image.tag | default (index . 3) | toString) -}}
+{{- end -}}

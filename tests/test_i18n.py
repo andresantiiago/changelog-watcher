@@ -7,7 +7,7 @@ from pathlib import Path
 from changelog_watcher import i18n
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC = ROOT / "changelog_watcher/static"
+STATIC = ROOT / "frontend/static"
 PLACEHOLDER = re.compile(r"(?<!\$)\{(\w+)\}")  # not ${VAR} examples
 
 
@@ -31,7 +31,7 @@ def _ui_keys() -> set[str]:
 def test_ui_catalog_covers_every_string():
     catalog = _ui_catalog()
     missing = sorted(_ui_keys() - set(catalog))
-    assert not missing, f"strings without a pt-BR translation in static/i18n.js: {missing}"
+    assert not missing, f"strings without a pt-BR translation in frontend/static/i18n.js: {missing}"
 
 
 def test_backend_catalog_covers_every_string():

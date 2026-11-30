@@ -29,9 +29,6 @@ changelog-watcher = "changelog_watcher.cli:main"
 [tool.setuptools.packages.find]
 include = ["changelog_watcher*"]
 
-[tool.setuptools.package-data]
-changelog_watcher = ["static/*"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

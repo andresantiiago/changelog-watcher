@@ -21,10 +21,17 @@ python docs/screenshots/build_demo.py /tmp/demo.db /tmp/discover.json en
 DATABASE_URL=sqlite:////tmp/demo.db AUTH_DISABLED=true SCHEDULER_ENABLED=false REFRESH_ON_STARTUP=false EOL_ENABLED=false changelog-watcher serve --port 8099
 ```
 
-In another terminal (`docs` for English, `docs/pt-BR` for Portuguese):
+In another terminal, the UI (frontend image) in front of it:
 
 ```bash
-node docs/screenshots/capture.mjs http://127.0.0.1:8099 /tmp/discover.json docs
+docker build -t changelog-watcher-frontend frontend
+docker run --rm -p 8098:8080 --add-host=host.docker.internal:host-gateway -e BACKEND_URL=http://host.docker.internal:8099 changelog-watcher-frontend
+```
+
+In a third terminal (`docs` for English, `docs/pt-BR` for Portuguese):
+
+```bash
+node docs/screenshots/capture.mjs http://127.0.0.1:8098 /tmp/discover.json docs
 ```
 
 To reduce their size (256-color palette, no visible loss on UI screens):

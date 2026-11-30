@@ -19,6 +19,14 @@ Open locally:
   then http://localhost:8080
 {{- end }}
 
+{{- if and .Values.ingress.enabled (eq $type "ingress") (not .Values.ingress.tls) }}
+WARNING: the Ingress has no TLS (ingress.tls): credentials and session cookies travel in clear text.
+{{- end }}
+
+{{- if not .Values.frontend.enabled }}
+NOTE: frontend.enabled=false: the backend serves only the API (/api, /docs, /metrics), there is no UI.
+{{- end }}
+
 {{- if not (or .Values.auth.enabled (dig "oidc" "enabled" false .Values.auth)) }}
 WARNING: authentication is off (auth.enabled=false and auth.oidc.enabled=false): anyone who reaches the service can change the configuration.
 {{- else if and .Values.auth.enabled (not (or .Values.auth.password .Values.auth.existingSecret)) }}

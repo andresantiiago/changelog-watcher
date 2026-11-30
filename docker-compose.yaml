@@ -1,9 +1,9 @@
-# Local run: docker compose up --build  →  http://localhost:8080
+# Local run: docker compose up --build  →  UI at http://localhost:8080 (frontend), API also on 8081
 services:
   changelog-watcher:
     build: .
     ports:
-      - "8080:8080"
+      - "8081:8080"
     environment:
       TZ: America/Sao_Paulo
       PUBLIC_URL: http://localhost:8080
@@ -13,6 +13,15 @@ services:
     volumes:
       - ./config.example.yaml:/config/config.yaml:ro
       - data:/data
+
+  frontend:
+    build: frontend
+    ports:
+      - "8080:8080"
+    environment:
+      BACKEND_URL: http://changelog-watcher:8080
+    depends_on:
+      - changelog-watcher
 
 volumes:
   data:

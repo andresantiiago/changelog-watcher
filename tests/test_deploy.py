@@ -46,7 +46,7 @@ def test_example_config_loads(client):
 
 def test_frontend_csp_allows_the_inline_scripts():
     """Editing index.html's inline script must update the sha256 in the frontend's CSP."""
-    html = (ROOT / "changelog_watcher/static/index.html").read_text()
+    html = (ROOT / "frontend/static/index.html").read_text()
     conf = (ROOT / "frontend/default.conf.template").read_text()
     for script in re.findall(r"<script>(.*?)</script>", html, re.S):
         digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()

@@ -276,9 +276,11 @@ pip install -e ".[dev]"
 CONFIG_FILE=config.example.yaml changelog-watcher serve
 ```
 
-Open http://localhost:8080. The API documentation is at `/docs`.
+This runs the backend only: the API at http://localhost:8080 and its documentation at `/docs`.
+The UI lives in the frontend image (nginx, `frontend/`), which proxies the API to the backend.
 
-Or with Docker:
+Backend and UI with Docker (UI at http://localhost:8080, backend directly at
+http://localhost:8081):
 
 ```bash
 docker compose up --build
@@ -351,8 +353,9 @@ seed:
 ```
 
 The chart creates the workload (StatefulSet or Deployment, see below), Service, Secret, the
-seed ConfigMap and, optionally, Ingress, ServiceMonitor, PrometheusRule, NetworkPolicies, the
-dashboard ConfigMap and the [frontend](#frontend-ui-in-its-own-deployment).
+seed ConfigMap, the [frontend](#frontend-ui-in-its-own-deployment) and the Ingress (both on by
+default) and, optionally, ServiceMonitor, PrometheusRule, NetworkPolicies and the dashboard
+ConfigMap.
 
 The UI/API requires Basic Auth by default (`auth.enabled: true`). Without `auth.password` or
 `auth.existingSecret`, the chart generates a random password in the Secret (kept across
@@ -400,7 +403,12 @@ off by default, and both allow DNS on port 53):
 | Flag | Allows |
 |---|---|
 | `networkPolicy.prometheus.enabled` | ingress from the Prometheus namespace (`/metrics` scrape) and egress to it (queries, port `9090` by default) |
-| `networkPolicy.internet.enabled` | egress to the public internet (`0.0.0.0/0` minus the private networks, cloud metadata `169.254.0.0/16` and loopback in `except`): release sources, webhooks and external Prometheus/Thanos |
+| `networkPolicy.internet.enabled` | egress to the public internet (`0.0.0.0/0` minus the private networks (RFC 1918) and link-local/cloud metadata `169.254.0.0/16` in `except`): release sources, webhooks and external Prometheus/Thanos |
+
+The CGNAT range `100.64.0.0/10` is not in the default `except`: some providers serve legitimate
+public or managed endpoints from it, and blocking it breaks that egress. Add it to
+`networkPolicy.internet.except` if your provider uses it only internally. The app itself still
+refuses the Alibaba Cloud metadata address `100.100.100.200`.
 
 ```yaml
 networkPolicy:
@@ -435,10 +443,10 @@ PVC, set `persistence.existingClaim`.
 
 #### Frontend (UI in its own Deployment)
 
-By default the backend serves the UI. With `frontend.enabled: true` the UI runs in its own
-Deployment (`<release>-frontend`, unprivileged nginx, image
+The UI runs in its own Deployment (`<release>-frontend`, unprivileged nginx, image
 `ghcr.io/andresantiiago/changelog-watcher-frontend`), so a UI-only change does not restart the
-backend (scheduler and SQLite):
+backend (scheduler and SQLite). It is on by default; the backend serves only `/api`, `/auth`,
+`/metrics` and `/docs`, so `frontend.enabled: false` leaves the API without a UI.
 
 ```yaml
 frontend:
@@ -459,38 +467,53 @@ frontend:
   load (`no-cache` + ETag, since the file names carry no hash). Probes use `/frontend-healthz`,
   answered by nginx alone.
 - The frontend image is released with the chart: its default tag is the chart version
-  (`frontend.image.tag`), see [Versioning and releases](#versioning-and-releases). With the
-  frontend off, the UI the backend serves is the one of the backend's last release.
+  (`frontend.image.tag`), see [Versioning and releases](#versioning-and-releases).
 - The frontend has no NetworkPolicy of its own: any pod can reach the UI/API through it (still
   authenticated). With `networkPolicy.prometheus` on, the chart lets the frontend pods reach the
   backend, so the ingress controller only needs to reach the frontend.
 
+#### Images, pod labels and annotations
+
+Both images come from `global.image` (`ghcr.io` + `andresantiiago/changelog-watcher`; the
+frontend adds `-frontend`). `image.registry`/`image.repository` (backend) and
+`frontend.image.registry`/`frontend.image.repository` override them; tags default to the
+chart's `appVersion` (backend) and `version` (frontend). Pod labels and annotations go in
+`global.*` (every pod) and `backend.*`/`frontend.*`; the component wins on the same key, and the
+selector labels (`app.kubernetes.io/name`, `app.kubernetes.io/instance`) are never overridden.
+**Breaking (upgrades):** the root `podLabels`/`podAnnotations` no longer exist (use `backend.*`),
+`image.repository` no longer includes the registry (move it to `image.registry`), `frontend` and
+`ingress` are on by default, and an Ingress needs authentication. Old keys, a registry inside
+`image.repository` and an Ingress without auth fail the render with a message.
+
+```yaml
+global:
+  image:
+    registry: registry.example.com       # mirror of both images
+  podLabels: {team: platform}
+backend:
+  podAnnotations: {backup.velero.io/backup-volumes: data}
+frontend:
+  podLabels: {tier: web}
+```
+
 ### Local kind cluster (local image)
 
-Builds the image, loads it into the kind node and installs with
-[`charts/values-kind.yaml`](charts/values-kind.yaml) (the cluster's own Prometheus,
-`pullPolicy: Never`):
+Builds both images, loads them into the kind node and installs with
+[`charts/values-kind.yaml`](charts/values-kind.yaml) (the cluster's own Prometheus, local
+images, `pullPolicy: Never`, Ingress via Traefik):
 
 ```bash
 docker build -t changelog-watcher:local .
-kind load docker-image changelog-watcher:local --name lab   # your kind cluster name
+docker build -t changelog-watcher-frontend:local frontend
+kind load docker-image changelog-watcher:local changelog-watcher-frontend:local --name lab   # your kind cluster name
 helm upgrade --install changelog-watcher charts/changelog-watcher \
   -n changelog-watcher --create-namespace -f charts/values-kind.yaml
-kubectl -n changelog-watcher port-forward svc/changelog-watcher 8080:80   # http://localhost:8080
+kubectl -n changelog-watcher port-forward svc/changelog-watcher-frontend 8080:80   # http://localhost:8080
 ```
 
 After changing the code: redo `docker build` and `kind load`, and restart with
-`kubectl -n changelog-watcher rollout restart deploy/changelog-watcher`.
-
-With the frontend: also build and load its image, and enable it (then port-forward
-`svc/changelog-watcher-frontend`):
-
-```bash
-docker build -f frontend/Dockerfile -t changelog-watcher-frontend:local .
-kind load docker-image changelog-watcher-frontend:local --name lab
-helm upgrade --install changelog-watcher charts/changelog-watcher \
-  -n changelog-watcher --create-namespace -f charts/values-kind.yaml --set frontend.enabled=true
-```
+`kubectl -n changelog-watcher rollout restart deploy/changelog-watcher` (backend) or
+`deploy/changelog-watcher-frontend` (UI).
 
 ## Language
 
@@ -748,8 +771,8 @@ changelog_watcher/
   metrics.py    Prometheus collector
   auth.py       Basic Auth, OIDC login and session cookie
   api.py        REST API (FastAPI)
+frontend/       nginx image serving the UI and proxying the API
   static/       UI (HTML/JS/CSS, no build step; texts in i18n.js)
-frontend/       nginx image serving static/ and proxying the API (optional Deployment)
 charts/
   changelog-watcher/        Helm chart (Grafana dashboard in dashboards/)
 ```
@@ -782,7 +805,7 @@ helm lint charts/changelog-watcher
 
 New user-facing text goes in English, with its pt-BR translation: in the backend, wrap it in
 `_()` and add it to `changelog_watcher/i18n.py`; in the UI, use `t()` and add it to
-`changelog_watcher/static/i18n.js` (`tests/test_i18n.py` checks both catalogs). Documentation is
+`frontend/static/i18n.js` (`tests/test_i18n.py` checks both catalogs). Documentation is
 kept in both languages (`README.md` and `README.pt-BR.md`).
 
 ### Versioning and releases
@@ -792,17 +815,14 @@ pattern:
 
 | Component | Changes when you change | Tag and release | Files updated |
 |---|---|---|---|
-| Image | `changelog_watcher/` (`static/` alone does not count, but goes into the notes), `Dockerfile`, `.dockerignore`, `pyproject.toml` | `vX.Y.Z` + image on GHCR | `version` in `pyproject.toml`, `appVersion` in `Chart.yaml` |
-| Helm chart + frontend | `charts/changelog-watcher/`, `changelog_watcher/static/` (the UI), `frontend/` | `chart-vX.Y.Z` + frontend image `vX.Y.Z` on GHCR | `version` in `Chart.yaml` |
+| Image | `changelog_watcher/`, `Dockerfile`, `.dockerignore`, `pyproject.toml` | `vX.Y.Z` + image on GHCR | `version` in `pyproject.toml`, `appVersion` in `Chart.yaml` |
+| Helm chart + frontend | `charts/changelog-watcher/`, `frontend/` (with the UI) | `chart-vX.Y.Z` + frontend image `vX.Y.Z` on GHCR | `version` in `Chart.yaml` |
 
 A new image changes `appVersion` (the chart's default image), so it also produces a chart
 version: a patch, if the chart itself did not change. The UI goes out with the chart, in the
 frontend image tagged with the chart version: a UI-only change produces a chart version and a
-frontend image, never a backend image, so upgrading the chart rolls only the frontend pods. The
-backend image still carries `static/` (used with `frontend.enabled: false`), as of its last
-release: the chart notes say so when the UI changed, and the next image's notes include the UI
-changes. Documentation, tests and CI **do not
-produce a version**: changes to the READMEs and `docs/` wait for the next image or chart release
+frontend image, never a backend image, so upgrading the chart rolls only the frontend pods.
+Documentation, tests and CI **do not produce a version**: changes to the READMEs and `docs/` wait for the next image or chart release
 and go into its notes. The `vX.Y.Z` tags before the split applied to both; the chart starts from
 them until the first `chart-vX.Y.Z` exists.
 
@@ -836,7 +856,7 @@ changed since its last tag:
 During development, creating a `vX.Y.Z-rcN` tag (e.g. `git tag v0.2.0-rc1 && git push origin v0.2.0-rc1`)
 publishes the `vX.Y.Z-rcN` image (without touching `latest`) and a GitHub pre-release, with no
 commit on `main`. On the next merge the release comes out as `vX.Y.Z`. An rc tag publishes no
-frontend image: to test an rc's UI, use `frontend.enabled: false` (the backend serves it).
+frontend image.
 
 The chart uses `appVersion` as the image tag, so each chart version points to the latest image
 at the date of its release. The workflow uses the `GH_TOKEN` secret: a fine-grained token with

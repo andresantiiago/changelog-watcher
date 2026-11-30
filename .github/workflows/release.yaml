@@ -17,10 +17,9 @@ jobs:
 
   # Merge na main: imagem e chart Helm têm versões separadas. .github/scripts/release_version.py
   # vê o que mudou desde a última tag de cada um: imagem (changelog_watcher/, Dockerfile,
-  # pyproject.toml; static/ sozinho não conta) -> tag vX.Y.Z, imagem no GHCR e release; chart
-  # (charts/changelog-watcher/, a UI changelog_watcher/static/ e frontend/) -> tag
-  # chart-vX.Y.Z, release e imagem do frontend vX.Y.Z (a do chart): mudança só de UI não
-  # reinicia o backend. Nova imagem também gera versão do chart (appVersion).
+  # pyproject.toml) -> tag vX.Y.Z, imagem no GHCR e release; chart (charts/changelog-watcher/ e
+  # frontend/, com a UI) -> tag chart-vX.Y.Z, release e imagem do frontend vX.Y.Z (a do chart):
+  # mudança só de UI não reinicia o backend. Nova imagem também gera versão do chart (appVersion).
   # Docs, testes e CI não geram versão: esperam a próxima release de imagem ou chart.
   # Versão: PR vindo da branch release-vX.Y.Z -> vX.Y.Z (imagem e chart); outra branch -> bugfix
   # (patch). O Copilot escreve as notas; o script sincroniza pyproject.toml/Chart.yaml e o
@@ -188,8 +187,7 @@ jobs:
             type=raw,value=latest
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: frontend/Dockerfile
+          context: frontend
           load: true
           tags: changelog-watcher-frontend:scan
       - name: Trivy (CRITICAL com correção)
@@ -198,8 +196,7 @@ jobs:
           image --exit-code 1 --severity CRITICAL --ignore-unfixed --no-progress changelog-watcher-frontend:scan
       - uses: docker/build-push-action@v6
         with:
-          context: .
-          file: frontend/Dockerfile
+          context: frontend
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -2,14 +2,14 @@
 
 Dois componentes, cada um com sua tag e só os seus arquivos:
 
-- **imagem** (``changelog_watcher/``, ``Dockerfile``, ``.dockerignore``, ``pyproject.toml``;
-  ``static/`` sozinho não gera versão, mas entra nas notas): tag ``vX.Y.Z``, imagem no GHCR e
-  release; atualiza ``version`` do pyproject.toml (PEP 440, sem ``v``) e ``appVersion`` do Chart.yaml.
-- **chart** (``charts/changelog-watcher/``, a UI ``changelog_watcher/static/`` e
-  ``frontend/``): tag ``chart-vX.Y.Z``, release e a imagem do frontend com a versão do chart
-  (tag padrão do frontend no chart); atualiza ``version`` do Chart.yaml. Assim uma mudança só de
-  UI não gera imagem do backend nem o reinicia. Uma nova imagem muda o ``appVersion`` (imagem
-  padrão do chart), então também gera uma versão do chart (patch, se o chart em si não mudou).
+- **imagem** (``changelog_watcher/``, ``Dockerfile``, ``.dockerignore``, ``pyproject.toml``): tag
+  ``vX.Y.Z``, imagem no GHCR e release; atualiza ``version`` do pyproject.toml (PEP 440, sem ``v``)
+  e ``appVersion`` do Chart.yaml.
+- **chart** (``charts/changelog-watcher/`` e ``frontend/``, que tem a UI): tag ``chart-vX.Y.Z``,
+  release e a imagem do frontend com a versão do chart (tag padrão do frontend no chart); atualiza
+  ``version`` do Chart.yaml. Assim uma mudança só de UI não gera imagem do backend nem o reinicia.
+  Uma nova imagem muda o ``appVersion`` (imagem padrão do chart), então também gera uma versão do
+  chart (patch, se o chart em si não mudou).
 
 O resto (docs, testes, CI) não gera versão: README e ``docs/`` entram nas notas da próxima
 release. Antes da separação as tags ``vX.Y.Z`` valiam para os dois; sem nenhuma tag
@@ -49,15 +49,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
 CHART = ROOT / "charts/changelog-watcher/Chart.yaml"
-UI = "changelog_watcher/static"
 PATHS = {  # pathspecs do git: o que gera versão e entra nas notas
     "app": ("changelog_watcher", "Dockerfile", ".dockerignore", "pyproject.toml"),
-    "chart": ("charts/changelog-watcher", UI, "frontend"),
+    "chart": ("charts/changelog-watcher", "frontend"),
 }
-# A UI sozinha não gera imagem do backend (sai na do frontend, com o chart), mas entra nas notas
-# dela: com frontend.enabled=false é a imagem do backend que a leva.
-NO_BUMP = {"app": (f":(exclude){UI}",)}
-UI_NOTE = "- A UI muda só com frontend.enabled=true; com o frontend desligado, chega na próxima imagem do backend"
 LABELS = {"app": "imagem da aplicação", "chart": "chart Helm e imagem do frontend (UI)"}
 DOC_PATHS = ("README.md", "README.pt-BR.md", "docs")
 CHART_TAG = "chart-"
@@ -148,8 +143,7 @@ def _since(tag: str | None) -> str:
 
 
 def changed(component: str, tag: str | None) -> bool:
-    paths = (*PATHS[component], *NO_BUMP.get(component, ()))
-    return bool(_git("diff", "--name-only", _since(tag), "HEAD", "--", *paths))
+    return bool(_git("diff", "--name-only", _since(tag), "HEAD", "--", *PATHS[component]))
 
 
 def commit_log(component: str, tag: str | None, fmt: str = "%B") -> str:
@@ -200,8 +194,6 @@ def plan() -> dict[str, str]:
     chart_changed = changed("chart", tags["chart"])
     if chart_changed or out["app_version"]:
         notes = (_ai("chart") or commit_log("chart", tags["chart"], "- %s")) if chart_changed else ""
-        if _git("diff", "--name-only", _since(tags["chart"]), "HEAD", "--", UI):
-            notes = f"{notes}\n{UI_NOTE}"
         out["chart_version"] = next_version([release] if release else declared["chart"], tags["chart"])
         if out["app_version"]:
             notes = f"{notes}\n- Atualiza a imagem padrão (appVersion) para {out['app_version']}".strip()

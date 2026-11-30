@@ -1,5 +1,18 @@
+# Shared by the backend and the frontend.
+global:
+  image:
+    registry: ghcr.io
+    repository: andresantiiago/changelog-watcher   # the frontend's default: <repository>-frontend
+  # Pod labels/annotations of every component, merged with backend.* and frontend.* (the
+  # component's value wins on the same key). Selector labels (app.kubernetes.io/name and
+  # app.kubernetes.io/instance) are always dropped.
+  podLabels: {}
+  podAnnotations: {}
+
+# Backend image: registry/repository:tag. Empty registry or repository = the global.image ones.
 image:
-  repository: ghcr.io/andresantiiago/changelog-watcher
+  registry: ""
+  repository: ""
   tag: ""            # default: .Chart.AppVersion
   pullPolicy: IfNotPresent
 
@@ -30,8 +43,10 @@ rbac:
   #  - production
   #  - argocd
 
-podAnnotations: {}
-podLabels: {}
+# Backend pods. Breaking: replaces the root podLabels/podAnnotations (see also global.*).
+backend:
+  podLabels: {}
+  podAnnotations: {}
 
 podSecurityContext:
   runAsNonRoot: true
@@ -53,7 +68,7 @@ service:
   annotations: {}
 
 ingress:
-  enabled: false
+  enabled: true
   # ingress (networking.k8s.io Ingress, default), ingressroute (Traefik IngressRoute,
   # traefik.io/v1alpha1) or httproute (Gateway API HTTPRoute, gateway.networking.k8s.io/v1).
   # hosts and annotations apply to all three; className and tls only to the Ingress. Ingress
@@ -87,20 +102,23 @@ resources:
   limits:
     memory: 512Mi
 
-# Optional frontend: the UI in its own Deployment (unprivileged nginx). Its image is released
-# with the chart, so a UI-only release rolls only these pods, not the backend (scheduler, SQLite).
+# Frontend: the UI in its own Deployment (unprivileged nginx). Its image is released with the
+# chart, so a UI-only release rolls only these pods, not the backend (scheduler, SQLite).
 # nginx serves / and /static/ (asking for the same Basic Auth as the API) and proxies everything
-# else (/api, /docs, /metrics...) to the backend Service: the Ingress and port-forward point at
-# the frontend Service (<fullname>-frontend). Off: the backend serves the UI, as before.
+# else (/api, /docs...) to the backend Service: the Ingress and port-forward point at the
+# frontend Service (<fullname>-frontend). The backend has no UI: off = API only.
 # Shares imagePullSecrets, podSecurityContext, securityContext, service.type/port,
 # nodeSelector and tolerations with the backend.
 frontend:
-  enabled: false
+  enabled: true
   image:
-    repository: ghcr.io/andresantiiago/changelog-watcher-frontend
+    registry: ""       # empty: global.image.registry
+    repository: ""     # empty: <global.image.repository>-frontend
     tag: ""            # default: .Chart.Version
     pullPolicy: IfNotPresent
   replicas: 1
+  podLabels: {}
+  podAnnotations: {}
   resources:
     requests:
       cpu: 10m
@@ -280,9 +298,10 @@ networkPolicy:
   # Egress to the internet: release sources, webhooks and external Prometheus/Thanos.
   internet:
     enabled: false
-    # Blocked destinations (default: private networks and metadata, i.e. public internet only).
-    # 169.254.0.0/16: cloud metadata (node credentials); 100.64.0.0/10: CGNAT/internal network of some providers.
-    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10, 127.0.0.0/8]
+    # Blocked destinations: the private networks (RFC 1918) and link-local/APIPA 169.254.0.0/16
+    # (cloud metadata, node credentials). 100.64.0.0/10 (CGNAT) is not blocked: some providers serve
+    # legitimate public/managed endpoints from it; add it if yours does not.
+    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
 
 grafana:
   dashboard:
