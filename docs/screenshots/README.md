@@ -24,8 +24,8 @@ DATABASE_URL=sqlite:////tmp/demo.db AUTH_DISABLED=true SCHEDULER_ENABLED=false R
 In another terminal, the UI (frontend image) in front of it:
 
 ```bash
-docker build -t changelog-watcher-frontend frontend
-docker run --rm -p 8098:8080 --add-host=host.docker.internal:host-gateway -e BACKEND_URL=http://host.docker.internal:8099 changelog-watcher-frontend
+make build-frontend
+docker run --rm -p 8098:8080 --add-host=host.docker.internal:host-gateway -e BACKEND_URL=http://host.docker.internal:8099 ghcr.io/andresantiiago/changelog-watcher-frontend:local
 ```
 
 In a third terminal (`docs` for English, `docs/pt-BR` for Portuguese):

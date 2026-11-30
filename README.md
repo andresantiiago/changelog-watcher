@@ -503,15 +503,13 @@ Builds both images, loads them into the kind node and installs with
 images, `pullPolicy: Never`, Ingress via Traefik):
 
 ```bash
-docker build -t changelog-watcher:local .
-docker build -t changelog-watcher-frontend:local frontend
-kind load docker-image changelog-watcher:local changelog-watcher-frontend:local --name lab   # your kind cluster name
+make build kind-load KIND_CLUSTER=lab   # your kind cluster name
 helm upgrade --install changelog-watcher charts/changelog-watcher \
   -n changelog-watcher --create-namespace -f charts/values-kind.yaml
 kubectl -n changelog-watcher port-forward svc/changelog-watcher-frontend 8080:80   # http://localhost:8080
 ```
 
-After changing the code: redo `docker build` and `kind load`, and restart with
+After changing the code: rerun `make build kind-load`, and restart with
 `kubectl -n changelog-watcher rollout restart deploy/changelog-watcher` (backend) or
 `deploy/changelog-watcher-frontend` (UI).
 

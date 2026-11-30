@@ -74,12 +74,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build das imagens do backend e do frontend (sem publicar)
-        run: |
-          docker build -t changelog-watcher:ci .
-          docker build -t changelog-watcher-frontend:ci frontend
+        run: make build
       - name: Vulnerabilidades nas imagens (Trivy, HIGH/CRITICAL com correção disponível)
         run: |
-          for img in changelog-watcher:ci changelog-watcher-frontend:ci; do
+          for img in ghcr.io/andresantiiago/changelog-watcher:local ghcr.io/andresantiiago/changelog-watcher-frontend:local; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.2 \
               image --quiet --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL "$img"
           done
@@ -103,8 +101,8 @@ jobs:
           echo "$OUT" | grep -qx "          image: \"ghcr.io/andresantiiago/changelog-watcher:$APP\""
           echo "$OUT" | grep -qx "          image: \"ghcr.io/andresantiiago/changelog-watcher-frontend:$VER\""
           OUT=$(helm template ci $C -f charts/values-kind.yaml)
-          echo "$OUT" | grep -qx '          image: "changelog-watcher:local"'
-          echo "$OUT" | grep -qx '          image: "changelog-watcher-frontend:local"'
+          echo "$OUT" | grep -qx '          image: "ghcr.io/andresantiiago/changelog-watcher:local"'
+          echo "$OUT" | grep -qx '          image: "ghcr.io/andresantiiago/changelog-watcher-frontend:local"'
       - name: Manifests válidos (kubeconform, CRDs pelo datreeio/CRDs-catalog)
         run: |
           set -o pipefail
@@ -174,9 +172,7 @@ jobs:
           cluster_name: ci
       - name: Imagens locais carregadas no kind
         run: |
-          docker build -t changelog-watcher:local .
-          docker build -t changelog-watcher-frontend:local frontend
-          kind load docker-image changelog-watcher:local changelog-watcher-frontend:local --name ci
+          make build kind-load KIND_CLUSTER=ci
       - name: Instala o chart com values-kind.yaml (frontend ligado por padrão)
         # sem ingress (o kind do CI não tem Traefik) e sem refresh na subida (não depende de rede externa)
         run: |
