@@ -229,29 +229,26 @@ def _base_name(group: dict) -> str:
     return group["release"] or group["workloads"][0]["name"]
 
 
-def _suggest(group: dict, comp: dict, multi: bool) -> dict:
+def _suggest(group: dict, comp: dict) -> dict:
     """Project fields to start monitoring one image of a discovered group (the UI prefills its form).
 
-    When the group runs several images (app + sidecars, subcharts) each one becomes its own
-    project, pinned by ``image_pattern`` (helm/image) or ``container_name`` (workload)."""
+    Each image becomes its own project in ``workload`` mode, named after the Deployment/StatefulSet/
+    DaemonSet running it (a Helm release name may match neither pod names nor labels), pinned by
+    ``container_name`` when that workload's pods run several containers."""
     repo = comp["repository"] or ""
-    if group["release"]:
-        out = {"name": group["release"], "detection_mode": "helm", "workload_name": group["release"]}
-        if multi:
-            out["image_pattern"] = repo
+    ref = comp["containers"][0]
+    if ref["kind"] in _POD_SUFFIX:
+        out = {
+            "name": ref["workload"],
+            "detection_mode": "workload",
+            "workload_kind": ref["kind"],
+            "workload_name": ref["workload"],
+        }
+        w = next(w for w in group["workloads"] if (w["kind"], w["name"]) == (ref["kind"], ref["workload"]))
+        if len(w["containers"]) > 1:
+            out["container_name"] = ref["container"]
     else:
-        w = group["workloads"][0]
-        if w["kind"] in _POD_SUFFIX:
-            out = {
-                "name": w["name"],
-                "detection_mode": "workload",
-                "workload_kind": w["kind"],
-                "workload_name": w["name"],
-            }
-            if multi:
-                out["container_name"] = comp["containers"][0]["container"]
-        else:
-            out = {"name": w["name"], "detection_mode": "image", "image_pattern": repo}
+        out = {"name": ref["workload"], "detection_mode": "image", "image_pattern": repo}
     # Only ghcr.io maps reliably to a GitHub repo; otherwise the user points to the
     # repository or release page (no Docker Hub guess).
     gh = ghcr_repository(repo)
@@ -425,13 +422,14 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
                 c["repository"] or "",
             )
         )
-        multi, used = len(comps) > 1, set()
-        for i, c in enumerate(comps):
-            c["suggestion"] = sg = _suggest(g, c, multi)
-            if i:
-                sg["name"] = f"{name} ({_basename(c['repository'])})"
-                if sg["name"] in used:
-                    sg["name"] = f"{name} ({c['repository']})"
+        used: set[str] = set()
+        for c in comps:
+            c["suggestion"] = sg = _suggest(g, c)
+            base = sg["name"]  # sidecars share their workload's name
+            if base in used:
+                sg["name"] = f"{base} ({_basename(c['repository'])})"
+            if sg["name"] in used:
+                sg["name"] = f"{base} ({c['repository']})"
             used.add(sg["name"])
             c.pop("pods")
         comps[0]["chart"] = comps[0]["chart"] or g["chart"]
