@@ -18,7 +18,8 @@ que está rodando em cada ambiente e avisa o que precisa ser atualizado.
   agrupando **todos os workloads de um release Helm** como uma única aplicação.
 - **Descoberta no cluster**: lista o que roda num namespace agrupado por release
   Helm (com os releases criados por operadores ligados ao release pai) e cria uma
-  aplicação por imagem com um clique, apontando para o repositório ou site de releases.
+  aplicação por imagem com um clique (modo `workload`, com o nome do seu
+  Deployment/StatefulSet/DaemonSet), apontando para o repositório ou site de releases.
 - **Vários ambientes** (dev, homologação, produção…), cada um com seu Prometheus,
   e **comparação de versões entre ambientes**.
 - Para cada aplicação/ambiente: **bugfix** mais recente da linha em uso
@@ -158,7 +159,7 @@ que expõe `kube_pod_container_info{namespace, pod, container, image}`.
 | Modo | Configuração | Consulta gerada |
 |---|---|---|
 | `workload` | tipo, namespace, nome, container (opcional) | `kube_pod_container_info{namespace="argocd", pod=~"argocd-server-[a-z0-9]{1,10}-[a-z0-9]{5}", container="server"}` |
-| `helm` | namespace e nome do release; imagem (opcional) escolhe qual imagem define a versão | pods com `app.kubernetes.io/instance=<release>` (`kube_pod_labels`); sem esse label, pods `<release>-*` |
+| `helm` | namespace e nome do release; imagem (opcional) escolhe qual imagem define a versão (só quando escolhido explicitamente; a descoberta sugere `workload`) | pods com `app.kubernetes.io/instance=<release>` (`kube_pod_labels`); sem esse label, pods `<release>-*` |
 | `image` | repositório da imagem (ou regex) e namespace opcional | `kube_pod_container_info{image=~"(.*/)?quay\.io/jetstack/cert-manager-controller(:.*\|@.*)?"}` |
 | `query` | PromQL livre; as séries precisam do label `image` (ou `version`) | `{namespace}` e `{name}` são substituídos |
 
@@ -210,9 +211,11 @@ os workloads agrupados por release:
   `--metric-labels-allowlist=pods=[app.kubernetes.io/instance,helm.sh/chart]`;
 - cada **imagem** diferente do grupo pode ser monitorada como uma aplicação própria
   (ex.: o StatefulSet do Prometheus do `kube-prometheus-stack` roda `prometheus`,
-  `prometheus-config-reloader` e `thanos`): a sugestão fixa a imagem com **Imagem**
-  (modo `helm`) ou **Container** (modo `workload`), e a tela mostra qual aplicação já
-  monitora cada imagem. A imagem principal do grupo é a da maioria dos pods; no empate,
+  `prometheus-config-reloader` e `thanos`): a sugestão usa o modo `workload` com o nome
+  e o tipo do Deployment/StatefulSet/DaemonSet que roda a imagem (nunca o nome do release,
+  que pode não bater com o nome dos pods nem com os labels), fixa o **Container** quando os
+  pods têm vários containers, e a tela mostra qual aplicação já monitora cada imagem
+  (inclusive projetos `helm`). A imagem principal do grupo é a da maioria dos pods; no empate,
   a que dá nome ao release/workload (`kube-prometheus-stack-prometheus` → `prometheus`);
 - grupos que não são um release Helm, mas pertencem a um, aparecem logo abaixo dele com
   **parte de &lt;release&gt;**: pods criados por um operador com o próprio label de

@@ -75,7 +75,7 @@ class Project(Base):
     changelog_url: Mapped[str | None] = mapped_column(String(500), default=None)
 
     # How to discover the running version through Prometheus (kube-state-metrics).
-    detection_mode: Mapped[str] = mapped_column(String(20), default="none")  # none|workload|image|query
+    detection_mode: Mapped[str] = mapped_column(String(20), default="none")  # none|workload|helm|image|query
     workload_kind: Mapped[str] = mapped_column(String(20), default="deployment")
     workload_namespace: Mapped[str | None] = mapped_column(String(200), default=None)
     workload_name: Mapped[str | None] = mapped_column(String(200), default=None)
