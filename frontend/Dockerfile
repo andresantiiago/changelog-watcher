@@ -1,6 +1,6 @@
 # Frontend: the UI (static/) on unprivileged nginx, which proxies everything else (/api, /docs,
 # /metrics...) to BACKEND_URL. The build context is this directory:
-#   docker build -t changelog-watcher-frontend frontend
+#   make build-frontend   (or: docker build -t <image> frontend)
 # Pinned digest (Dependabot updates it, see .github/dependabot.yml). Mainline: nginx fixes reach it
 # first (stable 1.30.6 had fixed CVEs still open).
 FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e

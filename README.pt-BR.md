@@ -498,15 +498,13 @@ Constrói as duas imagens, carrega no nó do kind e instala com
 locais, `pullPolicy: Never`, Ingress pelo Traefik):
 
 ```bash
-docker build -t changelog-watcher:local .
-docker build -t changelog-watcher-frontend:local frontend
-kind load docker-image changelog-watcher:local changelog-watcher-frontend:local --name lab   # nome do seu cluster kind
+make build kind-load KIND_CLUSTER=lab   # nome do seu cluster kind
 helm upgrade --install changelog-watcher charts/changelog-watcher \
   -n changelog-watcher --create-namespace -f charts/values-kind.yaml
 kubectl -n changelog-watcher port-forward svc/changelog-watcher-frontend 8080:80   # http://localhost:8080
 ```
 
-Após mudar o código: refaça o `docker build` e o `kind load`, e reinicie com
+Após mudar o código: rode de novo `make build kind-load`, e reinicie com
 `kubectl -n changelog-watcher rollout restart deploy/changelog-watcher` (backend) ou
 `deploy/changelog-watcher-frontend` (UI).
 
