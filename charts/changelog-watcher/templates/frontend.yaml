@@ -27,7 +27,7 @@ spec:
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: frontend
-          image: {{ include "cw.image" (list $ .Values.frontend.image (printf "%s-frontend" .Values.global.image.repository) .Chart.Version) | quote }}
+          image: {{ include "cw.image" (list $ .Values.frontend.image (printf "%s-frontend" .Values.global.image.repository) .Chart.AppVersion) | quote }}
           imagePullPolicy: {{ .Values.frontend.image.pullPolicy }}
           securityContext: {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
