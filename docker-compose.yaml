@@ -1,11 +1,13 @@
-# Local run: docker compose up --build  →  http://localhost:8080
+# Local run: AUTH_PASSWORD=... docker compose up --build  →  UI at http://localhost:8080 (frontend), API also on 8081
 services:
   changelog-watcher:
     build: .
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8081:8080"  # localhost only: local quickstart
     environment:
       TZ: America/Sao_Paulo
+      AUTH_USERNAME: admin  # the app refuses to start without auth (fail-closed)
+      AUTH_PASSWORD: ${AUTH_PASSWORD:?set AUTH_PASSWORD, e.g. AUTH_PASSWORD=change-me docker compose up --build}
       PUBLIC_URL: http://localhost:8080
       CONFIG_FILE: /config/config.yaml
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
@@ -13,6 +15,15 @@ services:
     volumes:
       - ./config.example.yaml:/config/config.yaml:ro
       - data:/data
+
+  frontend:
+    build: frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      BACKEND_URL: http://changelog-watcher:8080
+    depends_on:
+      - changelog-watcher
 
 volumes:
   data:

@@ -1,6 +1,6 @@
-"""Resumo do pytest (JUnit XML) em Markdown para o $GITHUB_STEP_SUMMARY.
+"""pytest summary (JUnit XML) as Markdown for $GITHUB_STEP_SUMMARY.
 
-    python3 .github/scripts/test_summary.py pytest.xml >> "$GITHUB_STEP_SUMMARY"
+python3 .github/scripts/test_summary.py pytest.xml >> "$GITHUB_STEP_SUMMARY"
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-STATUS = {"failure": "❌ falhou", "error": "💥 erro", "skipped": "⏭️ ignorado", None: "✅ passou"}
+STATUS = {"failure": "❌ failed", "error": "💥 error", "skipped": "⏭️ skipped", None: "✅ passed"}
 
 
 def summarize(xml_text: str) -> str:
@@ -25,24 +25,32 @@ def summarize(xml_text: str) -> str:
         rows.append(f"| {STATUS[kind]} | `{name}` | {float(c.get('time') or 0):.2f}s |")
         if kind in ("failure", "error"):
             detail = ((res.get("message") or "") + "\n" + (res.text or "")).strip()[-3000:]
-            problems.append(f"<details><summary>{STATUS[kind]} <code>{name}</code></summary>\n\n"
-                            f"```\n{detail}\n```\n</details>")
+            problems.append(
+                f"<details><summary>{STATUS[kind]} <code>{name}</code></summary>\n\n```\n{detail}\n```\n</details>"
+            )
     total = sum(counts.values())
-    head = ("## Testes\n\n"
-            f"**{total}** testes: ✅ {counts[None]} passaram · ❌ {counts['failure']} falharam · "
-            f"💥 {counts['error']} com erro · ⏭️ {counts['skipped']} ignorados\n")
+    head = (
+        "## Tests\n\n"
+        f"**{total}** tests: ✅ {counts[None]} passed · ❌ {counts['failure']} failed · "
+        f"💥 {counts['error']} errors · ⏭️ {counts['skipped']} skipped\n"
+    )
     parts = [head]
     if problems:
-        parts += ["### Falhas\n", *problems, ""]
-    parts += ["<details><summary>Todos os testes</summary>\n",
-              "| Resultado | Teste | Tempo |", "|---|---|---|", *rows, "</details>"]
+        parts += ["### Failures\n", *problems, ""]
+    parts += [
+        "<details><summary>All tests</summary>\n",
+        "| Result | Test | Time |",
+        "|---|---|---|",
+        *rows,
+        "</details>",
+    ]
     return "\n".join(parts) + "\n"
 
 
 def main(path: str) -> None:
     file = Path(path)
-    if not file.exists():  # pytest não chegou a rodar (erro de instalação/coleta)
-        sys.stdout.write("## Testes\n\n💥 Relatório não gerado: veja o log do passo de testes.\n")
+    if not file.exists():  # pytest never ran (install/collection error)
+        sys.stdout.write("## Tests\n\n💥 Report not generated: see the test step log.\n")
         return
     sys.stdout.write(summarize(file.read_text()))
 

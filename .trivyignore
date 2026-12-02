@@ -1,7 +1,7 @@
-# trivy config: aceitos conscientemente
-# Sem limite de CPU de propósito (o refresh é curto e intermitente; throttling só o atrasaria).
+# trivy config: knowingly accepted
+# No CPU limit on purpose (refresh is short and bursty; throttling would only slow it).
 KSV-0011
-# Falso positivo: o namespace vem do `helm install -n`, não do template.
+# False positive: the namespace comes from `helm install -n`, not the template.
 KSV-0110
-# Falso positivo: a imagem é a do próprio projeto no ghcr.io.
+# False positive: the image is the project's own on ghcr.io.
 KSV-0125

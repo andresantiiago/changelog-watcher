@@ -7,7 +7,7 @@ name = "changelog-watcher"
 version = "1.1.0"
 description = "Watches application changelogs/releases, compares them with the versions deployed in each environment and builds reports, metrics and alerts."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.15"
 dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.27",
@@ -17,10 +17,11 @@ dependencies = [
     "apscheduler>=3.10,<4",
     "pyyaml>=6",
     "pydantic>=2.5",
+    "pyjwt[crypto]>=2.10",  # OIDC ID token (JWKS) and session cookie signatures
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "respx>=0.21"]
+dev = ["pytest>=8", "respx>=0.21", "pytest-cov>=6", "ruff>=0.15", "mypy>=1.15"]
 
 [project.scripts]
 changelog-watcher = "changelog_watcher.cli:main"
@@ -28,8 +29,26 @@ changelog-watcher = "changelog_watcher.cli:main"
 [tool.setuptools.packages.find]
 include = ["changelog_watcher*"]
 
-[tool.setuptools.package-data]
-changelog_watcher = ["static/*"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["changelog_watcher"]
+
+[tool.coverage.report]
+fail_under = 85
+
+[tool.ruff]
+target-version = "py315"
+line-length = 120
+
+[tool.ruff.lint]
+# pyflakes + serious pycodestyle errors, sorted imports, modern syntax and bugbear.
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "RUF100"]
+ignore = ["B008"]  # Depends()/Query() as argument defaults is the FastAPI pattern
+
+[tool.mypy]
+# Starts with version classification; extend the list as modules get typed.
+files = ["changelog_watcher/versioning.py", "changelog_watcher/auth.py"]
+follow_imports = "silent"
+ignore_missing_imports = true

@@ -20,15 +20,15 @@ environments:
     prometheus_verify_tls: true
 
 projects:
-  # GitHub releases; version in use = every workload of the "argocd" Helm release.
+  # GitHub releases; version in use = image of the "argocd-server" Deployment.
   - name: argo-cd
     tags: [platform]
     source_type: github_releases          # ... | changelog | webpage (URL of a page listing the versions)
     repository: argoproj/argo-cd
-    detection_mode: helm                  # none | workload | helm | image | query
+    detection_mode: workload              # none | workload | helm | image | query
+    workload_kind: deployment
     workload_namespace: argocd
-    workload_name: argocd                 # release name (in workload mode, the Deployment's)
-    image_pattern: quay.io/argoproj/argocd  # ignores redis/dex of the same release
+    workload_name: argocd-server          # the Deployment's name (in helm mode, the release's)
     deployments:
       development: {}                 # version via Prometheus
       production: {}
@@ -93,3 +93,6 @@ webhooks:
     url: ${TEAMS_WEBHOOK_URL}
     environments: [production]              # only these environments
     only_outdated: true                   # does not send when everything is up to date
+    alert_major: true                     # immediate alert for a new major (once per version)
+    alert_security: true                  # ... for a newer release mentioning a security fix
+    alert_overdue_days: 90                # ... when outdated for more than 90 days

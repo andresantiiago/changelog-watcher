@@ -1,7 +1,7 @@
-# Mantém o digest da imagem base (Dockerfile) atualizado.
+# Keeps the base image digests (Dockerfile and frontend/Dockerfile) up to date.
 version: 2
 updates:
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /frontend]
     schedule:
       interval: weekly

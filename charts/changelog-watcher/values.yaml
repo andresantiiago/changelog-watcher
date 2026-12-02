@@ -1,0 +1,314 @@
+# Shared by the backend and the frontend.
+global:
+  image:
+    registry: ghcr.io
+    repository: andresantiiago/changelog-watcher   # the frontend's default: <repository>-frontend
+  # Pod labels/annotations of every component, merged with backend.* and frontend.* (the
+  # component's value wins on the same key). Selector labels (app.kubernetes.io/name and
+  # app.kubernetes.io/instance) are always dropped.
+  podLabels: {}
+  podAnnotations: {}
+
+# Backend image: registry/repository:tag. Empty registry or repository = the global.image ones.
+image:
+  registry: ""
+  repository: ""
+  tag: ""            # default: .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Always 1 replica: the SQLite database and the internal scheduler (refresh + weekly report)
+# run inside the process.
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  # The API token is only mounted when needed: rbac.create, or this flag when you bring your own RBAC.
+  automountToken: false
+
+# Read-only access to the Kubernetes API of this cluster (get on Deployments, StatefulSets,
+# DaemonSets, Argo CD Applications and Flux HelmReleases), so a deployment's version source can be
+# "Kubernetes API", "Argo CD" or "Flux" instead of Prometheus. Off by default.
+# With networkPolicy on, also allow the egress to the API server (the chart does not know its address).
+rbac:
+  create: false
+  # [] = one ClusterRole: get on workloads, Applications and HelmReleases of EVERY namespace, whose
+  # specs may hold plain-text secrets (env values, inline Helm values). Prefer listing the namespaces
+  # you track: a Role + RoleBinding in each one.
+  namespaces: []
+  #  - production
+  #  - argocd
+
+# Backend pods. Breaking: replaces the root podLabels/podAnnotations (see also global.*).
+backend:
+  podLabels: {}
+  podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: true
+  # ingress (networking.k8s.io Ingress, default), ingressroute (Traefik IngressRoute,
+  # traefik.io/v1alpha1) or httproute (Gateway API HTTPRoute, gateway.networking.k8s.io/v1).
+  # hosts and annotations apply to all three; className and tls only to the Ingress. Ingress
+  # controller annotations (traefik.ingress.kubernetes.io/*, cert-manager.io/*) are ignored by the
+  # other two: set entry points, TLS and middlewares in ingressRoute, and TLS on the Gateway.
+  type: ingress
+  className: ""
+  annotations: {}
+  hosts:
+    - host: changelog-watcher.local
+      paths:
+        - path: /
+          pathType: Prefix    # Prefix or Exact
+  tls: []
+  ingressRoute:
+    # Set it (e.g. [websecure]) together with tls: empty = every Traefik entry point, plain HTTP
+    # included (Basic Auth sends the password on every request).
+    entryPoints: []
+    middlewares: []         # e.g. [{name: auth-headers}]
+    tls: {}                 # e.g. {secretName: cw-tls} or {certResolver: letsencrypt}
+  httpRoute:
+    # Gateway to attach to (required); TLS is configured on the Gateway listener. Point
+    # sectionName (or port) at the HTTPS listener: without it the route also binds to HTTP ones.
+    # Each host gets its own HTTPRoute with its configured paths.
+    parentRefs: []          # e.g. [{name: public, namespace: gateway-system, sectionName: https}]
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+# Frontend: the UI in its own Deployment (unprivileged nginx). Its image is released with the
+# chart, so a UI-only release rolls only these pods, not the backend (scheduler, SQLite).
+# nginx serves / and /static/ (asking for the same Basic Auth as the API) and proxies everything
+# else (/api, /docs...) to the backend Service: the Ingress and port-forward point at the
+# frontend Service (<fullname>-frontend). The backend has no UI: off = API only.
+# Shares imagePullSecrets, podSecurityContext, securityContext, service.type/port,
+# nodeSelector and tolerations with the backend.
+frontend:
+  enabled: true
+  image:
+    registry: ""       # empty: global.image.registry
+    repository: ""     # empty: <global.image.repository>-frontend
+    tag: ""            # default: .Chart.Version
+    pullPolicy: IfNotPresent
+  replicas: 1
+  podLabels: {}
+  podAnnotations: {}
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      memory: 128Mi  # nginx starts one worker per node CPU
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# -------------------------------------------------------------- application
+config:
+  # Interface, report and webhook language (APP_LANGUAGE): en (default) or pt-BR. The Settings
+  # page can override it. The chart's NOTES, alerts and Grafana dashboard are English only.
+  language: en
+  timezone: America/Sao_Paulo
+  # Public URL of the UI, used in the report links.
+  publicUrl: ""
+  refreshIntervalMinutes: 360
+  refreshOnStartup: true
+  # Cron (5 fields) of the weekly report – Monday 09:00.
+  reportCron: "0 9 * * mon"
+  reportDays: 7
+  reportSendEnabled: true
+  maxReleasePages: 3
+  logLevel: INFO
+  # End of life (EOL) from endoflife.date.
+  eol:
+    enabled: true
+    apiUrl: https://endoflife.date/api
+    # Warns when the EOL of the cycle in use is at most N days away.
+    warningDays: 90
+    # Without a product set on the application, looks its name/repository up in endoflife.date's list.
+    autoMatch: true
+  # Outdated tolerance: a deployment behind only by bugfix/minor and inside every limit set here
+  # shows as "within tolerance" instead of outdated. "off" disables a criterion; the Settings page
+  # and each application can override these.
+  tolerance:
+    days: 60      # days since the first newer version
+    minors: 1     # minor lines behind
+    bugfixes: 3   # bugfix versions behind
+  # If true, the seed file (below) overwrites changes made in the UI.
+  seedOverwrite: false
+  # Extra (non-secret) variables.
+  extraEnv: {}
+
+# SQLite database storage.
+#   pvc      – StatefulSet with a PVC mounted at /data: data is KEPT when the pod restarts
+#              or is upgraded (the PVC also survives a `helm uninstall`).
+#   inMemory – Deployment without a volume: data is LOST on every restart; the state goes back
+#              to the `seed` only and what was done in the UI (history, reports) is gone.
+#              Useful for local tests (see values-kind.yaml).
+persistence:
+  type: pvc
+  # The fields below only apply to type=pvc. The PVC comes from the StatefulSet's
+  # volumeClaimTemplates, which Kubernetes does not let you change once created (edit the PVC
+  # directly to grow it).
+  storageClass: gp3
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+  existingClaim: ""       # use an existing PVC instead of creating one
+
+# Secrets exposed as environment variables. They can be referenced in the
+# seed/UI as ${NAME}, e.g. prometheus_token: ${PROM_PROD_TOKEN}
+secrets:
+  create: true
+  # Use an existing Secret instead of creating one.
+  existingSecret: ""
+  values: {}
+  #   GITHUB_TOKEN: ghp_xxx
+  #   GITLAB_TOKEN: glpat-xxx
+  #   PROM_PROD_TOKEN: xxx
+  #   SLACK_WEBHOOK_URL: https://hooks.slack.com/services/...
+
+# Basic auth of the UI/API (/healthz and /readyz stay open; /metrics, see metrics.token).
+# Without password or existingSecret, a random password is generated in the Secret (see the
+# release NOTES). enabled=false and oidc.enabled=false leave the API open (AUTH_DISABLED=true):
+# local tests only.
+# Always serve the UI over TLS (ingress.tls): Basic Auth sends the password on every request.
+auth:
+  enabled: true
+  username: admin
+  password: ""
+  existingSecret: ""      # keys AUTH_USERNAME and AUTH_PASSWORD
+  # Default: Basic Auth (above). SSO login via OIDC (e.g. Dex) is optional: uncomment the block
+  # below. Works alongside Basic Auth (for API clients) or alone
+  # (auth.enabled=false). Requires config.publicUrl (redirect URI: <publicUrl>/auth/callback)
+  # and HTTPS. The pod must reach issuerUrl (see networkPolicy).
+  # oidc:
+  #   enabled: true
+  #   issuerUrl: ""         # e.g. https://dex.example.com/dex (exactly the provider's "issuer")
+  #   clientId: changelog-watcher
+  #   clientSecret: ""      # stored in the chart Secret as OIDC_CLIENT_SECRET
+  #   # Existing Secret with the keys OIDC_CLIENT_SECRET and SESSION_SECRET (instead of the above;
+  #   # without it, SESSION_SECRET is generated in the chart Secret and kept across upgrades via
+  #   # `lookup`). Use it with Argo CD/GitOps/`helm template`: there `lookup` is empty, so a
+  #   # generated SESSION_SECRET changes on every sync and logs everyone out. Also required with
+  #   # secrets.create=false or secrets.existingSecret.
+  #   existingSecret: ""
+  #   scopes: openid email profile groups
+  #   # Members of editorGroups can change everything; of viewerGroups, only read (other users: 403).
+  #   editorGroups: []
+  #   viewerGroups: []
+  #   # Signing out does not revoke sessions already issued (stateless cookie): they last until
+  #   # they expire; rotating SESSION_SECRET ends all of them.
+  #   sessionMaxAgeHours: 12
+
+# Initial configuration (seed) – environments, applications and webhooks.
+# Loaded on every start; by default it only creates what does not exist yet.
+seed:
+  environments: []
+  #  - name: development
+  #    prometheus_url: http://prometheus-dev.monitoring:9090
+  #  - name: production
+  #    prometheus_url: https://thanos.example.com
+  #    prometheus_auth: bearer
+  #    prometheus_token: ${PROM_PROD_TOKEN}
+  #    prometheus_extra_selector: cluster="prod"
+  projects: []
+  #  - name: argo-cd
+  #    source_type: github_releases
+  #    repository: argoproj/argo-cd
+  #    detection_mode: workload
+  #    workload_kind: deployment
+  #    workload_namespace: argocd
+  #    workload_name: argocd-server
+  #    container_name: server
+  #    deployments:
+  #      development: {}                # version via Prometheus
+  #      production: {}
+  webhooks: []
+  #  - name: slack-platform
+  #    kind: slack
+  #    url: ${SLACK_WEBHOOK_URL}
+  #    alert_major: true            # immediate alerts after each refresh (off by default)
+  #    alert_security: true
+  #    alert_overdue_days: 90
+
+metrics:
+  # Bearer token required on /metrics (stored in the Secret as METRICS_TOKEN; the
+  # ServiceMonitor sends it). Empty = /metrics open: restrict it with networkPolicy.prometheus.
+  # Required with ingress.enabled and frontend.enabled=false (the Ingress then reaches /metrics).
+  token: ""
+  serviceMonitor:
+    enabled: false
+    interval: 60s
+    scrapeTimeout: 30s
+    labels: {}
+    # namespace: monitoring
+  prometheusRule:
+    enabled: false
+    labels: {}
+    # Alerts when a major update has been pending for more than N days.
+    outdatedDaysThreshold: 180
+
+# Optional NetworkPolicies. Each one also allows DNS (port 53).
+# WARNING: with any of them on, the pod blocks every egress not allowed; with `prometheus`
+# on, also every ingress not allowed (the ingress controller included, see allowIngressFrom).
+networkPolicy:
+  # Traffic with Prometheus: /metrics scrape (ingress) and API queries (egress).
+  prometheus:
+    enabled: false
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    # Restricts to the Prometheus pods inside the namespace; {} = every pod.
+    podSelector: {}
+    #  matchLabels:
+    #    app.kubernetes.io/name: prometheus
+    # API ports on the pod (target port, not the Service's); [] = all.
+    ports: [9090]
+    # Other sources allowed to reach the UI/API, e.g. the ingress controller.
+    allowIngressFrom: []
+    #  - namespaceSelector:
+    #      matchLabels:
+    #        kubernetes.io/metadata.name: ingress-nginx
+  # Egress to the internet: release sources, webhooks and external Prometheus/Thanos.
+  internet:
+    enabled: false
+    # Blocked destinations: the private networks (RFC 1918) and link-local/APIPA 169.254.0.0/16
+    # (cloud metadata, node credentials). Add any other range your environment needs blocked.
+    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+
+grafana:
+  dashboard:
+    # Creates a ConfigMap with the dashboard for the Grafana sidecar (English).
+    enabled: false
+    namespace: ""
+    labels:
+      grafana_dashboard: "1"
+    annotations: {}
+    #  grafana_folder: Platform

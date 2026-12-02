@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 _spec = importlib.util.spec_from_file_location(
-    "release_version", Path(__file__).parents[1] / ".github/scripts/release_version.py")
+    "release_version", Path(__file__).parents[1] / ".github/scripts/release_version.py"
+)
 rv = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rv)
 
@@ -63,11 +64,11 @@ def files(tmp_path, monkeypatch):
 
 def test_sync_files_only_touches_each_component(files):
     py, chart = files
-    assert rv.sync_files("v0.2.0") is True  # imagem: pyproject (sem v) + appVersion
+    assert rv.sync_files("v0.2.0") is True  # image: pyproject (no v) + appVersion
     assert 'version = "0.2.0"' in py.read_text() and 'version = "keep"' in py.read_text()
     assert chart.read_text() == 'apiVersion: v2\nversion: v0.1.0-rc1\nappVersion: "v0.2.0"\n'
     assert rv.sync_files("v0.2.0") is False
-    assert rv.sync_files(chart_version="v0.1.1") is True  # chart: só version
+    assert rv.sync_files(chart_version="v0.1.1") is True  # chart: version only
     assert chart.read_text() == 'apiVersion: v2\nversion: v0.1.1\nappVersion: "v0.2.0"\n'
     assert 'version = "0.2.0"' in py.read_text()
 
@@ -85,21 +86,26 @@ def test_rc_tag_mode(files, capsys):
 
 
 def test_notes_from_copilot_go_to_output(files, tmp_path, monkeypatch):
-    (tmp_path / "copilot-app.txt").write_text("- Adiciona release automática\n")
+    (tmp_path / "copilot-app.txt").write_text("- Add automatic release\n")
     gh = tmp_path / "out"
     monkeypatch.setenv("AI_DIR", str(tmp_path))
     monkeypatch.setenv("GITHUB_OUTPUT", str(gh))
     rv.main(["v0.2.0-rc1"])
     out = gh.read_text()
-    assert "app_notes<<EOF_" in out and "- Adiciona release automática\nEOF_" in out
+    assert "app_notes<<EOF_" in out and "- Add automatic release\nEOF_" in out
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """Repositório git com imagem, chart e docs, já na tag combinada v0.2.0 (antes da separação)."""
+    """Git repo with image, chart and docs, already at the combined tag v0.2.0 (before the split)."""
+
     def git(*args):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
-                       cwd=tmp_path, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
 
     def commit(path, text, msg):
         f = tmp_path / path
@@ -108,74 +114,93 @@ def repo(tmp_path, monkeypatch):
         git("add", "-A")
         git("commit", "-qm", msg)
 
-    py, chart = tmp_path / "pyproject.toml", tmp_path / "deploy/helm/changelog-watcher/Chart.yaml"
+    py, chart = tmp_path / "pyproject.toml", tmp_path / "charts/changelog-watcher/Chart.yaml"
     git("init", "-q")
     commit("README.md", "x", "init")
     chart.parent.mkdir(parents=True)
     chart.write_text('version: v0.2.0\nappVersion: "v0.2.0"\n')
-    commit("pyproject.toml", 'version = "0.2.0"\n', "versões")
+    commit("pyproject.toml", 'version = "0.2.0"\n', "versions")
     commit("changelog_watcher/app.py", "a", "app")
     git("tag", "v0.2.0")
     for name, value in {"ROOT": tmp_path, "PYPROJECT": py, "CHART": chart}.items():
         monkeypatch.setattr(rv, name, value)
     monkeypatch.delenv("AI_DIR", raising=False)
     monkeypatch.delenv("HEAD_BRANCH", raising=False)
-    monkeypatch.chdir(tmp_path)  # write_changes grava no diretório atual
+    monkeypatch.chdir(tmp_path)  # write_changes writes to the current directory
     return commit, git
 
 
 def test_docs_only_generates_no_version(repo):
     commit, _ = repo
-    commit("README.md", "docs", "docs: explica X")
-    commit("tests/test_x.py", "t", "test: cobre X")
+    commit("README.md", "docs", "docs: explain X")
+    commit("tests/test_x.py", "t", "test: cover X")
     assert rv.plan() == {"app_version": "", "chart_version": "", "app_notes": "", "chart_notes": ""}
     assert rv.write_changes() is False
 
 
-def test_chart_only_bumps_only_the_chart(repo):  # fora de release-vX.Y.Z: bugfix (patch)
+def test_chart_only_bumps_only_the_chart(repo):  # outside release-vX.Y.Z: bugfix (patch)
     commit, _ = repo
-    commit("README.md", "docs", "docs: explica X")
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "feat(helm): networkpolicy")
+    commit("README.md", "docs", "docs: explain X")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "feat(helm): networkpolicy")
     p = rv.plan()
-    assert (p["app_version"], p["chart_version"]) == ("", "v0.2.1")  # parte da tag combinada v0.2.0
+    assert (p["app_version"], p["chart_version"]) == ("", "v0.2.1")  # starts from the combined tag v0.2.0
     assert rv.write_changes() is True
     changes = (rv.ROOT / "changes-chart.txt").read_text()
-    assert "chart Helm" in changes and "docs: explica X" in changes  # docs entram nas notas
+    assert "Helm chart" in changes and "docs: explain X" in changes  # docs go into the notes
     assert not (rv.ROOT / "changes-app.txt").exists()
-    assert p["chart_notes"] == "- feat(helm): networkpolicy"  # sem Copilot: assuntos dos commits do chart
+    assert p["chart_notes"] == "- feat(helm): networkpolicy"  # no Copilot: the chart's commit subjects
+
+
+def test_ui_only_bumps_only_the_chart(repo):  # UI ships in the frontend image: backend doesn't restart
+    commit, git = repo
+    commit("frontend/static/app.js", "ui", "feat(ui): new filter")
+    p = rv.plan()
+    assert (p["app_version"], p["chart_version"]) == ("", "v0.2.1")
+    assert p["chart_notes"] == "- feat(ui): new filter"
+    assert rv.write_changes() is True
+    assert "new filter" in (rv.ROOT / "changes-chart.txt").read_text()
+    assert not (rv.ROOT / "changes-app.txt").exists()
+    git("tag", "chart-v0.2.1")
+    commit("changelog_watcher/api.py", "api", "fix: api")  # backend still builds an image
+    p = rv.plan()
+    assert p["app_version"] == "v0.2.1"
+    assert p["app_notes"] == "- fix: api"  # the UI no longer ships in the backend image
+    rv.write_changes()
+    assert "new filter" not in (rv.ROOT / "changes-app.txt").read_text()
 
 
 def test_image_change_bumps_image_and_chart_patch(repo, tmp_path, monkeypatch):
     commit, git = repo
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
     git("tag", "chart-v0.2.1")
-    commit("changelog_watcher/app.py", "b", "feat: nova fonte")
-    (tmp_path / "copilot-app.txt").write_text("- Adiciona fonte\n")
+    commit("changelog_watcher/app.py", "b", "feat: new source")
+    (tmp_path / "copilot-app.txt").write_text("- Add source\n")
     monkeypatch.setenv("AI_DIR", str(tmp_path))
     p = rv.plan()
-    assert (p["app_version"], p["chart_version"]) == ("v0.2.1", "v0.2.2")  # feat fora de release: patch
-    assert p["app_notes"] == "- Adiciona fonte"
-    assert p["chart_notes"] == "- Atualiza a imagem padrão (appVersion) para v0.2.1"
+    assert (p["app_version"], p["chart_version"]) == ("v0.2.1", "v0.2.2")  # feat outside release: patch
+    assert p["app_notes"] == "- Add source"
+    assert p["chart_notes"] == "- Update the default image (appVersion) to v0.2.1"
     rv.main([])
     assert rv.CHART.read_text() == 'version: v0.2.2\nappVersion: "v0.2.1"\n'
     assert rv.PYPROJECT.read_text() == 'version = "0.2.1"\n'
 
 
-
 def test_release_branch_sets_both_versions(repo, monkeypatch):
     commit, git = repo
-    commit("deploy/helm/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
+    commit("charts/changelog-watcher/templates/np.yaml", "np", "fix(helm): x")
     git("tag", "chart-v0.2.1")
     commit("changelog_watcher/app.py", "b", "fix: x")
     monkeypatch.setenv("HEAD_BRANCH", "release-v1.0.0")
     p = rv.plan()
     assert (p["app_version"], p["chart_version"]) == ("v1.0.0", "v1.0.0")
-    monkeypatch.setenv("HEAD_BRANCH", "release-v0.2.0")  # não é maior que a última tag
+    monkeypatch.setenv("HEAD_BRANCH", "release-v0.2.0")  # not above the last tag
     with pytest.raises(SystemExit, match="release-v0.2.0"):
         rv.plan()
 
 
-_s = importlib.util.spec_from_file_location("test_summary", Path(__file__).parents[1] / ".github/scripts/test_summary.py")
+_s = importlib.util.spec_from_file_location(
+    "test_summary", Path(__file__).parents[1] / ".github/scripts/test_summary.py"
+)
 ts = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(ts)
 
@@ -187,6 +212,6 @@ def test_test_summary():
       <testcase classname="tests.test_b" name="test_skip"><skipped message="x"/></testcase>
     </testsuite></testsuites>"""
     md = ts.summarize(xml)
-    assert "**3** testes: ✅ 1 passaram · ❌ 1 falharam · 💥 0 com erro · ⏭️ 1 ignorados" in md
+    assert "**3** tests: ✅ 1 passed · ❌ 1 failed · 💥 0 errors · ⏭️ 1 skipped" in md
     assert "<code>test_a::test_bad</code>" in md and "assert 1 == 2\ntrace" in md
-    assert "| ✅ passou | `test_a::test_ok` | 0.01s |" in md
+    assert "| ✅ passed | `test_a::test_ok` | 0.01s |" in md

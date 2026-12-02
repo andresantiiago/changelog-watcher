@@ -2,8 +2,8 @@
 
 🇺🇸 [English](README.md) · 🇧🇷 Português
 
-As imagens em `docs/*.png` (inglês, usadas no `README.md`) e `docs/pt-BR/*.png` (português,
-usadas no `README.pt-BR.md`) são geradas a partir de um banco de demonstração com dados
+As imagens em `docs/*.png` (inglês, usadas no `README.md` e em `docs/*.md`) e `docs/pt-BR/*.png`
+(português, usadas no `README.pt-BR.md` e em `docs/*.pt-BR.md`) são geradas a partir de um banco de demonstração com dados
 sintéticos (releases, versões em uso e histórico relativos à data de hoje), sem acesso à rede
 nem a um Prometheus de verdade. A tela **Descobrir no cluster** usa uma resposta simulada do
 cenário `kube-prometheus-stack`.
@@ -21,10 +21,17 @@ python docs/screenshots/build_demo.py /tmp/demo.db /tmp/discover.json pt-BR
 DATABASE_URL=sqlite:////tmp/demo.db AUTH_DISABLED=true SCHEDULER_ENABLED=false REFRESH_ON_STARTUP=false EOL_ENABLED=false changelog-watcher serve --port 8099
 ```
 
-Em outro terminal (`docs` para o inglês, `docs/pt-BR` para o português):
+Em outro terminal, a UI (imagem do frontend) na frente dele:
 
 ```bash
-node docs/screenshots/capture.mjs http://127.0.0.1:8099 /tmp/discover.json docs/pt-BR
+make build-frontend
+docker run --rm -p 8098:8080 --add-host=host.docker.internal:host-gateway -e BACKEND_URL=http://host.docker.internal:8099 ghcr.io/andresantiiago/changelog-watcher-frontend:local
+```
+
+Num terceiro terminal (`docs` para o inglês, `docs/pt-BR` para o português):
+
+```bash
+node docs/screenshots/capture.mjs http://127.0.0.1:8098 /tmp/discover.json docs/pt-BR
 ```
 
 Para reduzir o tamanho (paleta de 256 cores, sem perda visível em telas de UI):

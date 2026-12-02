@@ -1,5 +1,5 @@
 // Captures the README screens from a server running with the demo database.
-//   node docs/screenshots/capture.mjs http://127.0.0.1:8099 /tmp/discover.json docs
+//   node docs/screenshots/capture.mjs http://127.0.0.1:8098 /tmp/discover.json docs
 // See docs/screenshots/README.md.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
