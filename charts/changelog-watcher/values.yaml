@@ -92,7 +92,7 @@ ingress:
   httpRoute:
     # Gateway to attach to (required); TLS is configured on the Gateway listener. Point
     # sectionName (or port) at the HTTPS listener: without it the route also binds to HTTP ones.
-    # All paths apply to all hosts here (HTTPRoute hostnames are per route).
+    # Each host gets its own HTTPRoute with its configured paths.
     parentRefs: []          # e.g. [{name: public, namespace: gateway-system, sectionName: https}]
 
 resources:
@@ -106,7 +106,7 @@ resources:
 # chart, so a UI-only release rolls only these pods, not the backend (scheduler, SQLite).
 # nginx serves / and /static/ (asking for the same Basic Auth as the API) and proxies everything
 # else (/api, /docs...) to the backend Service: the Ingress and port-forward point at the
-# frontend Service (<fullname>-frontend). The backend has no UI: off = API only.
+# frontend Service (<fullname>-frontend). The backend has no UI: off = API only without ingress.
 # Shares imagePullSecrets, podSecurityContext, securityContext, service.type/port,
 # nodeSelector and tolerations with the backend.
 frontend:

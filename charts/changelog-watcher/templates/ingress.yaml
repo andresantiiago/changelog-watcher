@@ -1,6 +1,9 @@
 {{- if and .Values.ingress.enabled (not (or .Values.auth.enabled (dig "oidc" "enabled" false .Values.auth))) }}
 {{- fail "ingress.enabled=true requires auth.enabled or auth.oidc.enabled (or set ingress.enabled=false)" }}
 {{- end }}
+{{- if and .Values.ingress.enabled (not .Values.frontend.enabled) }}
+{{- fail "ingress.enabled=true requires frontend.enabled=true" }}
+{{- end }}
 {{- if .Values.ingress.enabled }}
 {{- $type := .Values.ingress.type | default "ingress" }}
 {{- if eq $type "ingress" }}
@@ -71,35 +74,35 @@ spec:
 {{- else if eq $type "httproute" }}
 {{- include "cw.checkRouteHosts" . }}
 {{- $r := .Values.ingress.httpRoute | default dict }}
+{{- if not $r.parentRefs }}{{ fail "ingress.httpRoute.parentRefs is required (the Gateway to attach to)" }}{{ end }}
+{{- range $index, $host := .Values.ingress.hosts }}
+{{- if $index }}
+---
+{{- end }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: {{ include "cw.fullname" $ }}
+  name: {{ include "cw.fullname" $ }}{{ if $index }}-{{ $index }}{{ end }}
   labels: {{- include "cw.labels" $ | nindent 4 }}
   {{- with $.Values.ingress.annotations }}
   annotations: {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  {{- if not $r.parentRefs }}{{ fail "ingress.httpRoute.parentRefs is required (the Gateway to attach to)" }}{{ end }}
   parentRefs: {{- toYaml $r.parentRefs | nindent 4 }}
-  {{- /* an empty host matches any host (as in the Ingress): then no hostnames at all */}}
-  {{- $hosts := list }}
-  {{- range $.Values.ingress.hosts }}{{ $hosts = append $hosts (.host | default "") }}{{ end }}
-  {{- if and $hosts (not (has "" $hosts)) }}
-  hostnames: {{- toYaml $hosts | nindent 4 }}
+  {{- if $host.host }}
+  hostnames: [{{ $host.host | quote }}]
   {{- end }}
   rules:
     - matches:
-        {{- range $.Values.ingress.hosts }}
-        {{- range .paths }}
+        {{- range $host.paths }}
         - path:
             type: {{ ternary "Exact" "PathPrefix" (eq .pathType "Exact") }}
             value: {{ .path | quote }}
         {{- end }}
-        {{- end }}
       backendRefs:
         - name: {{ include "cw.routeService" $ }}
           port: {{ $.Values.service.port }}
+{{- end }}
 {{- else }}
 {{- fail (printf "ingress.type must be ingress, ingressroute or httproute (got %q)" $type) }}
 {{- end }}

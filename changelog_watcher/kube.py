@@ -6,7 +6,7 @@ Read-only, with the pod's ServiceAccount (token + CA, ``KUBERNETES_SERVICE_HOST/
 
 * ``kubernetes`` – image tag of a container of a Deployment/StatefulSet/DaemonSet
   (``workload_kind``, ``container_name``)
-* ``argocd``     – ``targetRevision`` of an Argo CD ``Application`` (the synced revision as fallback)
+* ``argocd``     – deployed revision from an Argo CD ``Application`` history
 * ``flux``       – chart version of a Flux ``HelmRelease`` (the deployed release first)
 """
 
@@ -110,17 +110,19 @@ def _workload_image(obj: dict, project, name: str, what: str) -> str:
 
 
 def _argocd_revisions(obj: dict) -> list:
-    sources = _dig(obj, "spec", "sources")
-    if not isinstance(sources, list):
-        sources = [_dig(obj, "spec", "source")]
-    revisions = _dig(obj, "status", "sync", "revisions")
-    # Helm chart sources first: a values `ref` source pinned at "v1" must not win
-    sources = sorted(sources, key=lambda s: not _dig(s, "chart"))
-    return (
-        [_dig(s, "targetRevision") for s in sources]
-        + [_dig(obj, "status", "sync", "revision")]
-        + (revisions if isinstance(revisions, list) else [])
-    )
+    history = _dig(obj, "status", "history")
+    if not isinstance(history, list) or not history:
+        return []
+    deployed = history[-1]
+    revisions = _dig(deployed, "revisions")
+    if isinstance(revisions, list):
+        sources = _dig(deployed, "sources")
+        if isinstance(sources, list) and len(sources) == len(revisions):
+            chart_revisions = [rev for source, rev in zip(sources, revisions, strict=True) if _dig(source, "chart")]
+            if chart_revisions:
+                return chart_revisions
+        return revisions
+    return [_dig(deployed, "revision")]
 
 
 def _flux_revisions(obj: dict) -> list:

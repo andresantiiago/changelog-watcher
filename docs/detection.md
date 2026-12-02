@@ -34,7 +34,7 @@ fields) and its **Namespace**/**name** (overridable per environment) point to th
 | Version source | Reads | Version |
 |---|---|---|
 | `kubernetes` | Deployment/StatefulSet/DaemonSet (**Workload type**) | tag of the image of the **Container** (optional when there is only one, or one is named like the workload) |
-| `argocd` | `Application` (`argoproj.io/v1alpha1`) | first exact version among `spec.source(s)[].targetRevision`, then `status.sync.revision(s)` |
+| `argocd` | `Application` (`argoproj.io/v1alpha1`) | exact version from the most recent deployed revision in `status.history` |
 | `flux` | `HelmRelease` (`helm.toolkit.fluxcd.io/v2`) | chart version of the last deployed release (`status.history`), else `spec.chart.spec.version` |
 
 Ranges (`1.2.*`), branches and commits are skipped. The **Version pattern** regex also applies.

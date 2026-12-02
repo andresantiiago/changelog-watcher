@@ -181,7 +181,7 @@ PVC, set `persistence.existingClaim`.
 The UI runs in its own Deployment (`<release>-frontend`, unprivileged nginx, image
 `ghcr.io/andresantiiago/changelog-watcher-frontend`), so a UI-only change does not restart the
 backend (scheduler and SQLite). It is on by default; the backend serves only `/api`, `/auth`,
-`/metrics` and `/docs`, so `frontend.enabled: false` leaves the API without a UI.
+`/metrics` and `/docs`, so `frontend.enabled: false` leaves the API without a UI and requires `ingress.enabled: false`.
 
 ```yaml
 frontend:
