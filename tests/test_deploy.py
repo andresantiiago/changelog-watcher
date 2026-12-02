@@ -63,7 +63,7 @@ def test_helm_frontend_version_and_routes(tmp_path):
     chart = tmp_path / "chart"
     shutil.copytree(ROOT / "charts/changelog-watcher", chart)
     metadata = chart / "Chart.yaml"
-    metadata.write_text(metadata.read_text().replace("version: v1.1.0", "version: v2.0.0"))
+    metadata.write_text(re.sub(r"^version: .*$", "version: v2.0.0", metadata.read_text(), flags=re.M))
     rendered = subprocess.run(
         [
             "helm",
@@ -100,8 +100,12 @@ def test_helm_frontend_version_and_routes(tmp_path):
     assert {
         route["spec"]["hostnames"][0]: route["spec"]["rules"][0]["matches"][0]["path"]["value"] for route in routes
     } == {"a.example.com": "/a", "b.example.com": "/b"}
-    disabled = subprocess.run(
-        ["helm", "template", "test", str(chart), "--set", "frontend.enabled=false"], capture_output=True, text=True
+    api_only = subprocess.run(
+        ["helm", "template", "test", str(chart), "--set", "frontend.enabled=false"],
+        check=True,
+        capture_output=True,
+        text=True,
     )
-    assert disabled.returncode != 0
-    assert "requires frontend.enabled=true" in disabled.stderr
+    ingress = next(doc for doc in yaml.safe_load_all(api_only.stdout) if doc and doc["kind"] == "Ingress")
+    backend = ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]
+    assert backend == "test-changelog-watcher"

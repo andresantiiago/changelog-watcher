@@ -1,9 +1,6 @@
 {{- if and .Values.ingress.enabled (not (or .Values.auth.enabled (dig "oidc" "enabled" false .Values.auth))) }}
 {{- fail "ingress.enabled=true requires auth.enabled or auth.oidc.enabled (or set ingress.enabled=false)" }}
 {{- end }}
-{{- if and .Values.ingress.enabled (not .Values.frontend.enabled) }}
-{{- fail "ingress.enabled=true requires frontend.enabled=true" }}
-{{- end }}
 {{- if .Values.ingress.enabled }}
 {{- $type := .Values.ingress.type | default "ingress" }}
 {{- if eq $type "ingress" }}

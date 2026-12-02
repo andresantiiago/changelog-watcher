@@ -126,9 +126,36 @@ def test_preview_of_manual_deployment_still_shows_the_promql(client, seeded):
 
 
 @respx.mock
-def test_argocd_range_falls_back_to_synced_revision():
+def test_argocd_spec_sources_put_the_chart_first_when_history_has_no_sources():
     respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
-        json={"spec": {"source": {"targetRevision": "5.*"}}, "status": {"history": [{"revision": "5.52.1"}]}}
+        json={
+            "spec": {"sources": [{"ref": "values", "targetRevision": "v9.9.9"}, {"chart": "app"}]},
+            "status": {"history": [{"revisions": ["v9.9.9", "5.51.4"]}]},
+        }
+    )
+    assert _detect("argocd").version == "5.51.4"
+
+
+@respx.mock
+def test_argocd_git_tag_from_the_deployed_history_source():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={"status": {"history": [{"revision": "a94a8fe5ccb19ba6", "source": {"targetRevision": "v1.4.0"}}]}}
+    )
+    assert _detect("argocd").version == "1.4.0"
+
+
+@respx.mock
+def test_argocd_without_history_uses_spec_target_revision():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={"spec": {"source": {"targetRevision": "v1.4.0"}}}
+    )
+    assert _detect("argocd").version == "1.4.0"
+
+
+@respx.mock
+def test_argocd_without_history_range_falls_back_to_synced_revision():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={"spec": {"source": {"targetRevision": "5.*"}}, "status": {"sync": {"revision": "5.52.1"}}}
     )
     assert _detect("argocd").version == "5.52.1"
 

@@ -106,7 +106,7 @@ resources:
 # chart, so a UI-only release rolls only these pods, not the backend (scheduler, SQLite).
 # nginx serves / and /static/ (asking for the same Basic Auth as the API) and proxies everything
 # else (/api, /docs...) to the backend Service: the Ingress and port-forward point at the
-# frontend Service (<fullname>-frontend). The backend has no UI: off = API only without ingress.
+# frontend Service (<fullname>-frontend). The backend has no UI: off = API only.
 # Shares imagePullSecrets, podSecurityContext, securityContext, service.type/port,
 # nodeSelector and tolerations with the backend.
 frontend:
