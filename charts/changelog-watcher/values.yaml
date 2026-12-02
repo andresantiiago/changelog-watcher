@@ -261,6 +261,7 @@ seed:
 metrics:
   # Bearer token required on /metrics (stored in the Secret as METRICS_TOKEN; the
   # ServiceMonitor sends it). Empty = /metrics open: restrict it with networkPolicy.prometheus.
+  # Required with ingress.enabled and frontend.enabled=false (the Ingress then reaches /metrics).
   token: ""
   serviceMonitor:
     enabled: false

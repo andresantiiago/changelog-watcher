@@ -100,12 +100,18 @@ def test_helm_frontend_version_and_routes(tmp_path):
     assert {
         route["spec"]["hostnames"][0]: route["spec"]["rules"][0]["matches"][0]["path"]["value"] for route in routes
     } == {"a.example.com": "/a", "b.example.com": "/b"}
-    api_only = subprocess.run(
-        ["helm", "template", "test", str(chart), "--set", "frontend.enabled=false"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    ingress = next(doc for doc in yaml.safe_load_all(api_only.stdout) if doc and doc["kind"] == "Ingress")
+
+    def api_only(*extra):
+        args = ["helm", "template", "test", str(chart), "--set", "frontend.enabled=false", *extra]
+        return subprocess.run(args, capture_output=True, text=True)
+
+    rendered = api_only("--set", "metrics.token=x")
+    assert rendered.returncode == 0, rendered.stderr
+    ingress = next(doc for doc in yaml.safe_load_all(rendered.stdout) if doc and doc["kind"] == "Ingress")
     backend = ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]
     assert backend == "test-changelog-watcher"
+    # the Ingress would expose the backend's /metrics: refuse it unless a token is set or the Secret isn't ours
+    no_token = api_only()
+    assert no_token.returncode != 0
+    assert "exposes the backend's /metrics" in no_token.stderr
+    assert api_only("--set", "secrets.existingSecret=foo").returncode == 0

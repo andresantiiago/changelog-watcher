@@ -180,7 +180,8 @@ existente, informe `persistence.existingClaim`.
 A UI roda num Deployment próprio (`<release>-frontend`, nginx não-root, imagem
 `ghcr.io/andresantiiago/changelog-watcher-frontend`), então uma mudança só de UI não reinicia o
 backend (agendador e SQLite). Ele vem ligado por padrão; o backend serve só `/api`, `/auth`,
-`/metrics` e `/docs`, então `frontend.enabled: false` deixa a API sem UI.
+`/metrics` e `/docs`, então `frontend.enabled: false` deixa a API sem UI. Com o Ingress ligado,
+também exige `metrics.token`, já que o `/metrics` do backend ficaria atrás do Ingress.
 
 ```yaml
 frontend:

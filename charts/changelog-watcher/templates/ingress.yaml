@@ -1,6 +1,10 @@
 {{- if and .Values.ingress.enabled (not (or .Values.auth.enabled (dig "oidc" "enabled" false .Values.auth))) }}
 {{- fail "ingress.enabled=true requires auth.enabled or auth.oidc.enabled (or set ingress.enabled=false)" }}
 {{- end }}
+{{- /* without the frontend the route targets the backend; a Secret we don't own may hold METRICS_TOKEN */}}
+{{- if and .Values.ingress.enabled (not .Values.frontend.enabled) (not .Values.metrics.token) (not .Values.secrets.values.METRICS_TOKEN) .Values.secrets.create (not .Values.secrets.existingSecret) }}
+{{- fail "ingress.enabled=true with frontend.enabled=false exposes the backend's /metrics: set metrics.token (or keep frontend.enabled=true, or set ingress.enabled=false)" }}
+{{- end }}
 {{- if .Values.ingress.enabled }}
 {{- $type := .Values.ingress.type | default "ingress" }}
 {{- if eq $type "ingress" }}
