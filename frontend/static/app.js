@@ -503,6 +503,19 @@ function eolChip(s) {
 }
 
 // ------------------------------------------------------------- dashboard
+const CHEVRON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
+const isHidden = (key) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
+/** Collapse button for a dashboard card: labelled by its heading, controls `#target`, state kept in localStorage[key]. */
+const collapseBtn = (key, target, headingId) => `<button type="button" class="btn ghost sm kpi-toggle" data-collapse="${key}" aria-controls="${target}" aria-labelledby="${headingId}" aria-expanded="${!isHidden(key)}">${CHEVRON}</button>`;
+function bindCollapse(root) {
+  $$("[data-collapse]", root).forEach((btn) => btn.addEventListener("click", () => {
+    const el = $(`#${btn.getAttribute("aria-controls")}`, root);
+    el.hidden = !el.hidden;
+    btn.setAttribute("aria-expanded", String(!el.hidden));
+    try { localStorage.setItem(btn.dataset.collapse, el.hidden ? "1" : "0"); } catch { /* ignore */ }
+  }));
+}
+
 async function viewDashboard(view) {
   const q = `?${S.envFilter ? `environment_id=${S.envFilter}&` : ""}${S.nsFilter ? `namespace=${encodeURIComponent(S.nsFilter)}` : ""}`;
   const [d, hist] = await Promise.all([api(`/api/dashboard${q}`), api(`/api/history?days=180${S.envFilter ? `&environment_id=${S.envFilter}` : ""}`)]);
@@ -538,16 +551,16 @@ async function viewDashboard(view) {
       <div class="card"><div class="card-head"><h2>${t("Environment aging (libyears)")}</h2><span class="sub">${t("average per deployment · the higher, the older")}</span></div><div class="chart" id="ch-lib"></div><div id="lg-lib"></div></div>
     </div>
     ${d.eol.length ? `<div class="card" style="margin-top:16px">
-      <div class="card-head"><h2>${t("End of life (EOL)")}</h2><span class="sub">${t("cycles in use without support or losing it within {n} days", { n: num(S.meta.eol?.warning_days) })} · <a href="#" id="eol-all">${t("see all")}</a></span></div>
-      <div class="table-wrap"><table>
+      <div class="card-head"><h2 id="eol-title">${t("End of life (EOL)")}</h2><span class="sub">${t("cycles in use without support or losing it within {n} days", { n: num(S.meta.eol?.warning_days) })} · <a href="#" id="eol-all">${t("see all")}</a></span>${collapseBtn("cw-eol-hidden", "eol-body", "eol-title")}</div>
+      <div class="table-wrap" id="eol-body" ${isHidden("cw-eol-hidden") ? "hidden" : ""}><table>
         <thead><tr><th>${t("Application")}</th><th>${t("Environment")}</th><th>${t("In use")}</th><th>${t("Cycle")}</th><th>${t("Status")}</th><th>${t("End of life")}</th></tr></thead>
         <tbody>${d.eol.map((s) => `<tr class="clickable" data-href="#/apps/${s.project_id}"><td><b>${esc(s.project)}</b></td><td>${esc(s.environment)}</td><td>${ver(s.current_version)}</td>
           <td>${esc(s.eol_product)} <b>${esc(s.eol_cycle)}</b>${s.eol_cycle_latest ? ` <span class="small muted">(${t("latest {v}", { v: esc(s.eol_cycle_latest) })})</span>` : ""}</td><td>${eolChip(s)}</td><td class="nowrap">${eolWhen(s)}</td></tr>`).join("")}</tbody>
       </table></div>
     </div>` : ""}
     <div class="card" style="margin-top:16px">
-      <div class="card-head"><h2>${t("Most outdated")}</h2><a class="small" href="#/apps">${t("see all")}</a></div>
-      <div class="table-wrap"><table>
+      <div class="card-head"><h2 id="outdated-title">${t("Most outdated")}</h2><a class="small" href="#/apps">${t("see all")}</a>${collapseBtn("cw-outdated-hidden", "outdated-body", "outdated-title")}</div>
+      <div class="table-wrap" id="outdated-body" ${isHidden("cw-outdated-hidden") ? "hidden" : ""}><table>
         <thead><tr><th>${t("Application")}</th><th>${t("Environment")}</th><th>Status</th><th>${t("Current")}</th><th>${t("Available")}</th><th>${t("Outdated for")}</th><th class="num">${t("Versions behind")}</th><th class="num">Libyears</th></tr></thead>
         <tbody>${d.most_outdated.map((s) => {
           const w = o.max_outdated_days ? (s.outdated_days / o.max_outdated_days) * 100 : 0;
@@ -564,6 +577,7 @@ async function viewDashboard(view) {
     kpiBtn.setAttribute("aria-expanded", String(!hide));
     try { localStorage.setItem("cw-kpis-hidden", hide ? "1" : "0"); } catch { /* ignore */ }
   });
+  bindCollapse(view);
   filter.bind(view);
   $("#ns-filter", view)?.addEventListener("change", (e) => { S.nsFilter = e.target.value; route(); });
   bindRowLinks(view);
