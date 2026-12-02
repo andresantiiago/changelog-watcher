@@ -88,9 +88,9 @@ def test_kubernetes_image_without_tag():
 
 
 @respx.mock
-def test_argocd_target_revision_helm_chart():
+def test_argocd_history_revision_helm_chart():
     route = respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
-        json={"spec": {"sources": [{"targetRevision": "main"}, {"targetRevision": "5.51.4"}]}}
+        json={"status": {"history": [{"sources": [{}, {"chart": "app"}], "revisions": ["main", "5.51.4"]}]}}
     )
     det = _detect("argocd")
     assert (det.version, det.image) == ("5.51.4", None)
@@ -101,8 +101,8 @@ def test_argocd_target_revision_helm_chart():
 def test_argocd_chart_source_wins_over_values_ref():
     respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
         json={
-            "spec": {
-                "sources": [{"ref": "values", "targetRevision": "v9.9.9"}, {"chart": "app", "targetRevision": "5.51.4"}]
+            "status": {
+                "history": [{"sources": [{"ref": "values"}, {"chart": "app"}], "revisions": ["v9.9.9", "5.51.4"]}]
             }
         }
     )
@@ -126,11 +126,64 @@ def test_preview_of_manual_deployment_still_shows_the_promql(client, seeded):
 
 
 @respx.mock
-def test_argocd_range_falls_back_to_synced_revision():
+def test_argocd_spec_sources_put_the_chart_first_when_history_has_no_sources():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={
+            "spec": {"sources": [{"ref": "values", "targetRevision": "v9.9.9"}, {"chart": "app"}]},
+            "status": {"history": [{"revisions": ["v9.9.9", "5.51.4"]}]},
+        }
+    )
+    assert _detect("argocd").version == "5.51.4"
+
+
+@respx.mock
+def test_argocd_git_tag_from_the_deployed_history_source():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={"status": {"history": [{"revision": "a94a8fe5ccb19ba6", "source": {"targetRevision": "v1.4.0"}}]}}
+    )
+    assert _detect("argocd").version == "1.4.0"
+
+
+@respx.mock
+def test_argocd_without_history_uses_spec_target_revision():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={"spec": {"source": {"targetRevision": "v1.4.0"}}}
+    )
+    assert _detect("argocd").version == "1.4.0"
+
+
+@respx.mock
+def test_argocd_without_history_range_falls_back_to_synced_revision():
     respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
         json={"spec": {"source": {"targetRevision": "5.*"}}, "status": {"sync": {"revision": "5.52.1"}}}
     )
     assert _detect("argocd").version == "5.52.1"
+
+
+@respx.mock
+def test_argocd_uses_deployed_revision_when_new_sync_is_pending():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={
+            "spec": {"source": {"targetRevision": "2.0.0"}},
+            "status": {"sync": {"revision": "2.0.0"}, "history": [{"revision": "1.0.0"}]},
+        }
+    )
+    assert _detect("argocd").version == "1.0.0"
+
+
+@respx.mock
+def test_argocd_deployed_branch_ignores_pending_spec_tag():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={
+            "spec": {"source": {"targetRevision": "v2.0.0"}},
+            "status": {
+                "sync": {"revision": "b5bb9d8014a0f9b1"},
+                "history": [{"revision": "a94a8fe5ccb19ba6", "source": {"targetRevision": "main"}}],
+            },
+        }
+    )
+    with pytest.raises(kube.KubeError, match="could not extract a version"):
+        _detect("argocd")
 
 
 @respx.mock

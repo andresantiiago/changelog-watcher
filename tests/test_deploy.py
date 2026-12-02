@@ -4,7 +4,12 @@ import base64
 import hashlib
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DASH = ROOT / "charts/changelog-watcher/dashboards/changelog-watcher.json"
@@ -51,3 +56,62 @@ def test_frontend_csp_allows_the_inline_scripts():
     for script in re.findall(r"<script>(.*?)</script>", html, re.S):
         digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         assert f"'sha256-{digest}'" in conf
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
+def test_helm_frontend_version_and_routes(tmp_path):
+    chart = tmp_path / "chart"
+    shutil.copytree(ROOT / "charts/changelog-watcher", chart)
+    metadata = chart / "Chart.yaml"
+    metadata.write_text(re.sub(r"^version: .*$", "version: v2.0.0", metadata.read_text(), flags=re.M))
+    rendered = subprocess.run(
+        [
+            "helm",
+            "template",
+            "test",
+            str(chart),
+            "--set",
+            "ingress.type=httproute",
+            "--set",
+            "ingress.httpRoute.parentRefs[0].name=gateway",
+            "--set",
+            "ingress.hosts[0].host=a.example.com",
+            "--set",
+            "ingress.hosts[0].paths[0].path=/a",
+            "--set",
+            "ingress.hosts[0].paths[0].pathType=Prefix",
+            "--set",
+            "ingress.hosts[1].host=b.example.com",
+            "--set",
+            "ingress.hosts[1].paths[0].path=/b",
+            "--set",
+            "ingress.hosts[1].paths[0].pathType=Prefix",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    documents = [doc for doc in yaml.safe_load_all(rendered.stdout) if doc]
+    frontend = next(
+        doc for doc in documents if doc["kind"] == "Deployment" and doc["metadata"]["name"].endswith("-frontend")
+    )
+    assert frontend["spec"]["template"]["spec"]["containers"][0]["image"].endswith(":v2.0.0")
+    routes = [doc for doc in documents if doc["kind"] == "HTTPRoute"]
+    assert {
+        route["spec"]["hostnames"][0]: route["spec"]["rules"][0]["matches"][0]["path"]["value"] for route in routes
+    } == {"a.example.com": "/a", "b.example.com": "/b"}
+
+    def api_only(*extra):
+        args = ["helm", "template", "test", str(chart), "--set", "frontend.enabled=false", *extra]
+        return subprocess.run(args, capture_output=True, text=True)
+
+    rendered = api_only("--set", "metrics.token=x")
+    assert rendered.returncode == 0, rendered.stderr
+    ingress = next(doc for doc in yaml.safe_load_all(rendered.stdout) if doc and doc["kind"] == "Ingress")
+    backend = ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]
+    assert backend == "test-changelog-watcher"
+    # the Ingress would expose the backend's /metrics: refuse it unless a token is set or the Secret isn't ours
+    no_token = api_only()
+    assert no_token.returncode != 0
+    assert "exposes the backend's /metrics" in no_token.stderr
+    assert api_only("--set", "secrets.existingSecret=foo").returncode == 0

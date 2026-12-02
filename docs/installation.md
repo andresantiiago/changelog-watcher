@@ -132,7 +132,7 @@ ingress:
   point, plain HTTP included. Traefik's `PathPrefix` is a string prefix (`/api` also matches
   `/apiary`).
 - HTTPRoute: point `sectionName` (or `port`) at the HTTPS listener, otherwise the route also binds
-  to HTTP listeners. All paths apply to all hosts.
+  to HTTP listeners. Each host gets its own HTTPRoute with its paths.
 - Both accept only `Prefix`/`Exact` paths, and hosts/paths can't contain backticks.
 
 ### NetworkPolicies
@@ -181,7 +181,8 @@ PVC, set `persistence.existingClaim`.
 The UI runs in its own Deployment (`<release>-frontend`, unprivileged nginx, image
 `ghcr.io/andresantiiago/changelog-watcher-frontend`), so a UI-only change does not restart the
 backend (scheduler and SQLite). It is on by default; the backend serves only `/api`, `/auth`,
-`/metrics` and `/docs`, so `frontend.enabled: false` leaves the API without a UI.
+`/metrics` and `/docs`, so `frontend.enabled: false` leaves the API without a UI. With the Ingress
+on, it then also needs `metrics.token`, since the backend's `/metrics` would be behind the Ingress.
 
 ```yaml
 frontend:

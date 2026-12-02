@@ -6,7 +6,8 @@ Read-only, with the pod's ServiceAccount (token + CA, ``KUBERNETES_SERVICE_HOST/
 
 * ``kubernetes`` – image tag of a container of a Deployment/StatefulSet/DaemonSet
   (``workload_kind``, ``container_name``)
-* ``argocd``     – ``targetRevision`` of an Argo CD ``Application`` (the synced revision as fallback)
+* ``argocd``     – revision of an Argo CD ``Application``: the last deployed one (``status.history``),
+  then its ``targetRevision`` (Git tags); with no history, the spec and ``status.sync`` (Helm chart sources first)
 * ``flux``       – chart version of a Flux ``HelmRelease`` (the deployed release first)
 """
 
@@ -109,18 +110,38 @@ def _workload_image(obj: dict, project, name: str, what: str) -> str:
     raise KubeError(_("{what} has several containers: set the container name", what=what))
 
 
+def _argocd_sources(obj) -> list:
+    sources = _dig(obj, "sources")
+    if isinstance(sources, list):
+        return sources
+    return [source] if isinstance(source := _dig(obj, "source"), dict) else []
+
+
+def _chart_first(sources: list, values: list) -> list:
+    """``values`` (one per source) with Helm chart sources first: a values ``ref`` pinned at "v1" must not win."""
+    if len(sources) != len(values):
+        return values
+    return [v for _, v in sorted(zip(sources, values, strict=True), key=lambda p: not _dig(p[0], "chart"))]
+
+
 def _argocd_revisions(obj: dict) -> list:
-    sources = _dig(obj, "spec", "sources")
-    if not isinstance(sources, list):
-        sources = [_dig(obj, "spec", "source")]
-    revisions = _dig(obj, "status", "sync", "revisions")
-    # Helm chart sources first: a values `ref` source pinned at "v1" must not win
-    sources = sorted(sources, key=lambda s: not _dig(s, "chart"))
-    return (
-        [_dig(s, "targetRevision") for s in sources]
-        + [_dig(obj, "status", "sync", "revision")]
-        + (revisions if isinstance(revisions, list) else [])
-    )
+    """Candidates, first exact version wins: what the last sync deployed (its revisions, then the targetRevision
+    it used, e.g. a Git tag whose revision is a commit); with no history yet, the spec, then ``status.sync``."""
+    history = _dig(obj, "status", "history")
+    spec = _argocd_sources(_dig(obj, "spec"))
+    if not isinstance(history, list) or not history:
+        synced = _dig(obj, "status", "sync", "revisions")
+        return [
+            *(_dig(s, "targetRevision") for s in _chart_first(spec, spec)),
+            _dig(obj, "status", "sync", "revision"),
+            *(synced if isinstance(synced, list) else []),
+        ]
+    # spec and status.sync may already point at a pending revision: only what was deployed counts
+    deployed, used = history[-1], _argocd_sources(history[-1])
+    revisions = _dig(deployed, "revisions")
+    if not isinstance(revisions, list):
+        revisions = [_dig(deployed, "revision")]
+    return [*_chart_first(used or spec, revisions), *(_dig(s, "targetRevision") for s in _chart_first(used, used))]
 
 
 def _flux_revisions(obj: dict) -> list:
