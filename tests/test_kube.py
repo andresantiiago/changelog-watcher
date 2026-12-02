@@ -88,7 +88,7 @@ def test_kubernetes_image_without_tag():
 
 
 @respx.mock
-def test_argocd_target_revision_helm_chart():
+def test_argocd_history_revision_helm_chart():
     route = respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
         json={"status": {"history": [{"sources": [{}, {"chart": "app"}], "revisions": ["main", "5.51.4"]}]}}
     )
@@ -169,6 +169,21 @@ def test_argocd_uses_deployed_revision_when_new_sync_is_pending():
         }
     )
     assert _detect("argocd").version == "1.0.0"
+
+
+@respx.mock
+def test_argocd_deployed_branch_ignores_pending_spec_tag():
+    respx.get(f"{API}/apis/argoproj.io/v1alpha1/namespaces/prod/applications/app").respond(
+        json={
+            "spec": {"source": {"targetRevision": "v2.0.0"}},
+            "status": {
+                "sync": {"revision": "b5bb9d8014a0f9b1"},
+                "history": [{"revision": "a94a8fe5ccb19ba6", "source": {"targetRevision": "main"}}],
+            },
+        }
+    )
+    with pytest.raises(kube.KubeError, match="could not extract a version"):
+        _detect("argocd")
 
 
 @respx.mock

@@ -132,7 +132,7 @@ ingress:
   point, plain HTTP included. Traefik's `PathPrefix` is a string prefix (`/api` also matches
   `/apiary`).
 - HTTPRoute: point `sectionName` (or `port`) at the HTTPS listener, otherwise the route also binds
-  to HTTP listeners. All paths apply to all hosts.
+  to HTTP listeners. Each host gets its own HTTPRoute with its paths.
 - Both accept only `Prefix`/`Exact` paths, and hosts/paths can't contain backticks.
 
 ### NetworkPolicies

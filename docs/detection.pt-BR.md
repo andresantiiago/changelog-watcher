@@ -34,7 +34,7 @@ os campos) e o **Namespace**/**nome** (sobrescrevíveis por ambiente) apontam pa
 | Origem da versão | Lê | Versão |
 |---|---|---|
 | `kubernetes` | Deployment/StatefulSet/DaemonSet (**Tipo de workload**) | tag da imagem do **Container** (opcional se houver só um, ou um com o nome do workload) |
-| `argocd` | `Application` (`argoproj.io/v1alpha1`) | primeira versão exata entre a última entrada de `status.history` (seus `revision(s)`, depois seus `source(s)[].targetRevision`, p.ex. uma tag Git), depois `spec.source(s)[].targetRevision`, depois `status.sync.revision(s)`; fontes de chart Helm primeiro |
+| `argocd` | `Application` (`argoproj.io/v1alpha1`) | primeira versão exata entre a última entrada de `status.history` (seus `revision(s)`, depois seus `source(s)[].targetRevision`, p.ex. uma tag Git), ou, sem histórico ainda, `spec.source(s)[].targetRevision`, depois `status.sync.revision(s)`; fontes de chart Helm primeiro |
 | `flux` | `HelmRelease` (`helm.toolkit.fluxcd.io/v2`) | versão do chart do último release implantado (`status.history`), senão `spec.chart.spec.version` |
 
 Faixas (`1.2.*`), branches e commits são ignorados. O regex de **Padrão de versão** também vale.

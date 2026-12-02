@@ -132,7 +132,7 @@ ingress:
   os entry points do Traefik, inclusive HTTP puro. O `PathPrefix` do Traefik é prefixo de texto
   (`/api` também casa `/apiary`).
 - HTTPRoute: aponte `sectionName` (ou `port`) para o listener HTTPS, senão a rota também se liga
-  aos listeners HTTP. Todos os caminhos valem para todos os hosts.
+  aos listeners HTTP. Cada host ganha seu próprio HTTPRoute com seus caminhos.
 - Os dois aceitam só caminhos `Prefix`/`Exact`, e hosts/caminhos não podem ter crases.
 
 ### NetworkPolicies
