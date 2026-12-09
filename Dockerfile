@@ -1,11 +1,11 @@
 # Pinned digest (Dependabot updates it, see .github/dependabot.yml): reproducible build and reviewed base.
-FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
+FROM python:3.16.0a2-slim@sha256:62de2628c6fb67671f1c6753e2227b2d65f0eef87bb59f14e09257acd44390c6 AS build
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY changelog_watcher ./changelog_watcher
 RUN pip install --no-cache-dir --prefix=/install .
 
-FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.16.0a2-slim@sha256:62de2628c6fb67671f1c6753e2227b2d65f0eef87bb59f14e09257acd44390c6
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     DATABASE_URL=sqlite:////data/changelog-watcher.db \
