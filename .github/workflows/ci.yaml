@@ -118,6 +118,7 @@ jobs:
           helm template ci $C --set ingress.enabled=true --set metrics.serviceMonitor.enabled=true \
             --set metrics.prometheusRule.enabled=true --set grafana.dashboard.enabled=true \
             --set networkPolicy.prometheus.enabled=true --set networkPolicy.internet.enabled=true \
+            --set networkPolicy.frontend.enabled=true \
             --set auth.oidc.enabled=true --set auth.oidc.issuerUrl=https://dex.example.com/dex --set auth.oidc.clientSecret=ci --set 'auth.oidc.editorGroups[0]=platform' --set config.publicUrl=https://cw.example.com \
             --set rbac.create=true --set frontend.enabled=true | kc
           OIDC=$(helm template ci $C --set auth.enabled=false --set auth.oidc.enabled=true \
@@ -161,6 +162,14 @@ jobs:
           helm template ci $C --set frontend.enabled=true --set ingress.enabled=true --show-only templates/ingress.yaml \
             | grep -q 'name: ci-changelog-watcher-frontend$'
           echo "$OUT" | grep -q '"app.kubernetes.io/name":"changelog-watcher-frontend"'
+          # networkPolicy.frontend alone: frontend <-> backend, two policies; none without the frontend
+          OUT=$(helm template ci $C --set networkPolicy.frontend.enabled=true)
+          echo "$OUT" | kc
+          test "$(echo "$OUT" | grep -c '^kind: NetworkPolicy')" = 2
+          # rendered on its own line: a failed render must fail the step, not pass the check
+          OUT=$(helm template ci $C --set networkPolicy.frontend.enabled=true --set frontend.enabled=false \
+            --set metrics.token=ci)
+          if echo "$OUT" | grep -q '^kind: NetworkPolicy'; then exit 1; fi
 
   kind:
     runs-on: ubuntu-latest

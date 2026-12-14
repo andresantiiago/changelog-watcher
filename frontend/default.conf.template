@@ -35,7 +35,7 @@ server {
     }
 
     # Prometheus scrapes the backend directly (ServiceMonitor); not proxied, so the frontend
-    # (no NetworkPolicy of its own) does not open /metrics to every pod.
+    # (ingress not restricted) does not open /metrics to every pod.
     location = /metrics {
         return 404;
     }

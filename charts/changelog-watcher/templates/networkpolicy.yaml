@@ -45,6 +45,38 @@ spec:
 {{- end }}
 {{- end }}
 
+{{- if and (dig "frontend" "enabled" false .Values.networkPolicy) .Values.frontend.enabled }}
+# Backend ingress from the frontend's nginx (UI and API proxy).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cw.fullname" . }}-from-frontend
+  labels: {{- include "cw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "cw.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {{ include "cw.frontendSelectorLabels" . | fromYaml | toJson }}}}]
+      ports: [{port: http}]
+---
+# Frontend egress to the backend; its ingress is not restricted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "cw.fullname" . }}-frontend
+  labels: {{- include "cw.frontendLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "cw.frontendSelectorLabels" . | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {{ include "cw.selectorLabels" . | fromYaml | toJson }}}}]
+      ports: [{port: http}]
+    {{- include "cw.networkPolicyDNS" . | nindent 4 }}
+---
+{{- end }}
+
 {{- with .Values.networkPolicy.internet }}
 {{- if .enabled }}
 apiVersion: networking.k8s.io/v1

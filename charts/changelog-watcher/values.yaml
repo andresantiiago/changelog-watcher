@@ -275,10 +275,17 @@ metrics:
     # Alerts when a major update has been pending for more than N days.
     outdatedDaysThreshold: 180
 
-# Optional NetworkPolicies. Each one also allows DNS (port 53).
-# WARNING: with any of them on, the pod blocks every egress not allowed; with `prometheus`
-# on, also every ingress not allowed (the ingress controller included, see allowIngressFrom).
+# Optional NetworkPolicies. Those with an egress rule also allow DNS (port 53).
+# WARNING: with `prometheus` or `internet` on, the backend pod blocks every egress not allowed;
+# with `prometheus` or `frontend` on, also every ingress not allowed (an ingress controller that
+# talks to the backend directly included, see prometheus.allowIngressFrom).
 networkPolicy:
+  # Frontend <-> backend (needs frontend.enabled): backend ingress from the frontend pods and
+  # frontend egress to the backend; who reaches the frontend is not restricted.
+  # On its own it also blocks everything else that talks to the backend directly (a Prometheus
+  # scrape, an Ingress of yours): allow it with `prometheus` or a policy of your own.
+  frontend:
+    enabled: false
   # Traffic with Prometheus: /metrics scrape (ingress) and API queries (egress).
   prometheus:
     enabled: false
