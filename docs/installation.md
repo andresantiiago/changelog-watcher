@@ -138,13 +138,18 @@ ingress:
 ### NetworkPolicies
 
 For clusters that block traffic by default, there are three independent flags (all off
-by default; the egress rules also allow DNS on port 53):
+by default):
 
 | Flag | Allows |
 |---|---|
 | `networkPolicy.frontend.enabled` | frontend <-> backend: backend ingress from the frontend pods and frontend egress to the backend (needs `frontend.enabled`) |
 | `networkPolicy.prometheus.enabled` | ingress from the Prometheus namespace (`/metrics` scrape) and egress to it (queries, port `9090` by default) |
 | `networkPolicy.internet.enabled` | egress to the public internet (`0.0.0.0/0` minus the private networks (RFC 1918) and link-local/cloud metadata `169.254.0.0/16` in `except`): release sources, webhooks and external Prometheus/Thanos |
+
+> **The chart does not allow DNS.** All three flags restrict egress: with any of them on, another
+> policy of your cluster must allow DNS, otherwise names do not resolve (with `frontend` on, its
+> nginx does not even start). **Upgrading with any of them already on:** earlier charts allowed
+> port 53, so make sure that policy exists first.
 
 ```yaml
 networkPolicy:
@@ -214,8 +219,8 @@ frontend:
 - The chart does not restrict ingress to the frontend: any pod can reach the UI/API through it
   (still authenticated). With `networkPolicy.frontend` or `networkPolicy.prometheus` on, the chart
   lets the frontend pods reach the backend, so the ingress controller only needs to reach the
-  frontend. Under a default-deny egress, turn on `networkPolicy.frontend`; under a default-deny
-  ingress, add your own policy for the traffic to the frontend.
+  frontend. Under a default-deny egress, turn on `networkPolicy.frontend` (and allow DNS with your
+  own policy); under a default-deny ingress, add your own policy for the traffic to the frontend.
 
 ### Images, pod labels and annotations
 

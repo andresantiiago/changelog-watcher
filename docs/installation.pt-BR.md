@@ -138,13 +138,18 @@ ingress:
 ### NetworkPolicies
 
 Para clusters que bloqueiam tráfego por padrão, há três flags independentes
-(todas desligadas por padrão; as regras de egress também liberam DNS na porta 53):
+(todas desligadas por padrão):
 
 | Flag | Libera |
 |---|---|
 | `networkPolicy.frontend.enabled` | frontend <-> backend: ingress no backend a partir dos pods do frontend e egress do frontend para o backend (exige `frontend.enabled`) |
 | `networkPolicy.prometheus.enabled` | ingress do namespace do Prometheus (scrape do `/metrics`) e egress para ele (consultas, porta `9090` por padrão) |
 | `networkPolicy.internet.enabled` | egress para a internet pública (`0.0.0.0/0` menos as redes privadas (RFC 1918) e link-local/metadata da nuvem `169.254.0.0/16` em `except`): fontes de releases, webhooks e Prometheus/Thanos externos |
+
+> **O chart não libera DNS.** As três flags restringem o egress: com qualquer uma ligada, outra
+> policy do seu cluster precisa liberar o DNS, senão os nomes não resolvem (com `frontend` ligada,
+> o nginx dele nem sobe). **Upgrade com qualquer uma delas já ligada:** os charts anteriores
+> liberavam a porta 53, então garanta antes que essa policy exista.
 
 ```yaml
 networkPolicy:
@@ -214,8 +219,8 @@ frontend:
 - O chart não restringe o ingress do frontend: qualquer pod alcança a UI/API por ele (ainda com
   autenticação). Com `networkPolicy.frontend` ou `networkPolicy.prometheus` ligada, o chart libera
   os pods do frontend até o backend, então o ingress controller só precisa alcançar o frontend.
-  Com default-deny de egress, ligue `networkPolicy.frontend`; com default-deny de ingress, crie
-  uma policy sua para o tráfego até o frontend.
+  Com default-deny de egress, ligue `networkPolicy.frontend` (e libere o DNS com uma policy sua);
+  com default-deny de ingress, crie uma policy sua para o tráfego até o frontend.
 
 ### Imagens, labels e annotations dos pods
 

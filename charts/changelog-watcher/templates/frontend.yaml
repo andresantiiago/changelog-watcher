@@ -37,10 +37,10 @@ spec:
             - name: BACKEND_URL
               value: "http://{{ include "cw.fullname" . }}:{{ .Values.service.port }}"
           readinessProbe:
-            httpGet: {path: /frontend-healthz, port: http}
+            httpGet: {path: /frontend-healthz, port: 8080}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /frontend-healthz, port: http}
+            httpGet: {path: /frontend-healthz, port: 8080}
             periodSeconds: 20
           resources: {{- toYaml .Values.frontend.resources | nindent 12 }}
           volumeMounts:  # read-only root: nginx writes its pid/temp files and rendered config here
@@ -71,5 +71,5 @@ spec:
   ports:
     - name: http
       port: {{ .Values.service.port }}
-      targetPort: http
+      targetPort: 8080
 {{- end }}
