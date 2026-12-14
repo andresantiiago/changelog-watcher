@@ -275,7 +275,9 @@ metrics:
     # Alerts when a major update has been pending for more than N days.
     outdatedDaysThreshold: 180
 
-# Optional NetworkPolicies. Those with an egress rule also allow DNS (port 53).
+# Optional NetworkPolicies. They do NOT allow DNS: with any flag below on (all restrict egress),
+# another policy of the cluster must allow it, or names do not resolve (with `frontend` on, its
+# nginx does not even start).
 # WARNING: with `prometheus` or `internet` on, the backend pod blocks every egress not allowed;
 # with `prometheus` or `frontend` on, also every ingress not allowed (an ingress controller that
 # talks to the backend directly included, see prometheus.allowIngressFrom).

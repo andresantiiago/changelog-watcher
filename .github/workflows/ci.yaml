@@ -170,6 +170,11 @@ jobs:
           OUT=$(helm template ci $C --set networkPolicy.frontend.enabled=true --set frontend.enabled=false \
             --set metrics.token=ci)
           if echo "$OUT" | grep -q '^kind: NetworkPolicy'; then exit 1; fi
+          # NetworkPolicy ports go by number: some CNIs don't resolve named ports
+          OUT=$(helm template ci $C --set networkPolicy.prometheus.enabled=true --set networkPolicy.internet.enabled=true \
+            --set networkPolicy.frontend.enabled=true --set 'networkPolicy.prometheus.allowIngressFrom[0].podSelector.matchLabels.a=b' \
+            --show-only templates/networkpolicy.yaml)
+          if echo "$OUT" | grep -q '{port: http}'; then exit 1; fi
 
   kind:
     runs-on: ubuntu-latest

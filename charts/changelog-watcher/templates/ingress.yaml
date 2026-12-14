@@ -35,7 +35,7 @@ spec:
               service:
                 name: {{ include "cw.routeService" $ }}
                 port:
-                  name: http
+                  number: {{ $.Values.service.port }}
           {{- end }}
     {{- end }}
 {{- else if eq $type "ingressroute" }}
@@ -66,7 +66,7 @@ spec:
       services:
         - kind: Service
           name: {{ include "cw.routeService" $ }}
-          port: http
+          port: {{ $.Values.service.port }}
     {{- end }}
     {{- end }}
   {{- with $r.tls }}

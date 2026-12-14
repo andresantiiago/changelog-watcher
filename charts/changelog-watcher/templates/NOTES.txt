@@ -40,6 +40,9 @@ WARNING: rbac.namespaces is empty: the ClusterRole lets this pod read workload s
 
 {{- $npProm := .Values.networkPolicy.prometheus }}
 {{- $npFront := dig "frontend" "enabled" false .Values.networkPolicy }}
+{{- if or $npProm.enabled .Values.networkPolicy.internet.enabled (and $npFront .Values.frontend.enabled) }}
+WARNING: the chart's NetworkPolicies do not allow DNS: another policy of the cluster must allow it, or names do not resolve.
+{{- end }}
 {{- if and .Values.frontend.enabled (or $npProm.enabled $npFront) }}
 WARNING: the chart does not restrict ingress to the frontend: any pod reaches the UI/API through it (authenticated; /metrics is not proxied).
 {{- else if and $npProm.enabled .Values.ingress.enabled (not $npProm.allowIngressFrom) }}

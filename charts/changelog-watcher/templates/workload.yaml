@@ -144,10 +144,10 @@ spec:
                 optional: true
           {{- end }}
           readinessProbe:
-            httpGet: {path: /readyz, port: http}
+            httpGet: {path: /readyz, port: 8080}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /healthz, port: http}
+            httpGet: {path: /healthz, port: 8080}
             initialDelaySeconds: 10
             periodSeconds: 20
           resources: {{- toYaml .Values.resources | nindent 12 }}

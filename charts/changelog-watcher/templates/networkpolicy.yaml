@@ -1,10 +1,4 @@
-{{- define "cw.networkPolicyDNS" -}}
-# DNS (kube-dns, NodeLocal DNSCache etc.): without it no name resolves.
-- ports:
-    - {protocol: UDP, port: 53}
-    - {protocol: TCP, port: 53}
-{{- end -}}
-
+{{- /* Ports by number: some CNIs don't resolve named ports. */ -}}
 {{- with .Values.networkPolicy.prometheus }}
 {{- if .enabled }}
 {{- $peer := dict "namespaceSelector" .namespaceSelector "podSelector" .podSelector }}
@@ -20,16 +14,16 @@ spec:
   ingress:
     # /metrics scrape by Prometheus.
     - from: [{{ toJson $peer }}]
-      ports: [{port: http}]
+      ports: [{port: 8080}]
     {{- if $.Values.frontend.enabled }}
     # The frontend's nginx (UI and API proxy).
     - from: [{podSelector: {matchLabels: {{ include "cw.frontendSelectorLabels" $ | fromYaml | toJson }}}}]
-      ports: [{port: http}]
+      ports: [{port: 8080}]
     {{- end }}
     {{- with .allowIngressFrom }}
     # Other allowed sources (ingress controller etc.).
     - from: {{- toYaml . | nindent 8 }}
-      ports: [{port: http}]
+      ports: [{port: 8080}]
     {{- end }}
   egress:
     # Prometheus/Thanos API queries.
@@ -40,7 +34,6 @@ spec:
         - {protocol: TCP, port: {{ . }}}
         {{- end }}
       {{- end }}
-    {{- include "cw.networkPolicyDNS" $ | nindent 4 }}
 ---
 {{- end }}
 {{- end }}
@@ -58,7 +51,7 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from: [{podSelector: {matchLabels: {{ include "cw.frontendSelectorLabels" . | fromYaml | toJson }}}}]
-      ports: [{port: http}]
+      ports: [{port: 8080}]
 ---
 # Frontend egress to the backend; its ingress is not restricted.
 apiVersion: networking.k8s.io/v1
@@ -72,8 +65,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to: [{podSelector: {matchLabels: {{ include "cw.selectorLabels" . | fromYaml | toJson }}}}]
-      ports: [{port: http}]
-    {{- include "cw.networkPolicyDNS" . | nindent 4 }}
+      ports: [{port: 8080}]
 ---
 {{- end }}
 
@@ -97,6 +89,5 @@ spec:
             {{- with .except }}
             except: {{- toYaml . | nindent 14 }}
             {{- end }}
-    {{- include "cw.networkPolicyDNS" $ | nindent 4 }}
 {{- end }}
 {{- end }}
