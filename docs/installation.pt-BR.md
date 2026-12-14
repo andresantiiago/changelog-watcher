@@ -137,16 +137,19 @@ ingress:
 
 ### NetworkPolicies
 
-Para clusters que bloqueiam tráfego por padrão, há duas NetworkPolicies independentes
-(ambas desligadas por padrão e ambas liberam DNS na porta 53):
+Para clusters que bloqueiam tráfego por padrão, há três flags independentes
+(todas desligadas por padrão; as regras de egress também liberam DNS na porta 53):
 
 | Flag | Libera |
 |---|---|
+| `networkPolicy.frontend.enabled` | frontend <-> backend: ingress no backend a partir dos pods do frontend e egress do frontend para o backend (exige `frontend.enabled`) |
 | `networkPolicy.prometheus.enabled` | ingress do namespace do Prometheus (scrape do `/metrics`) e egress para ele (consultas, porta `9090` por padrão) |
 | `networkPolicy.internet.enabled` | egress para a internet pública (`0.0.0.0/0` menos as redes privadas (RFC 1918) e link-local/metadata da nuvem `169.254.0.0/16` em `except`): fontes de releases, webhooks e Prometheus/Thanos externos |
 
 ```yaml
 networkPolicy:
+  frontend:
+    enabled: true
   prometheus:
     enabled: true
     namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
@@ -156,8 +159,13 @@ networkPolicy:
     enabled: true
 ```
 
-> Com `networkPolicy.prometheus` ligada o pod só aceita conexões do Prometheus e de
-> `allowIngressFrom`: sem incluir o ingress controller, a UI fica inacessível pelo Ingress.
+> Com `networkPolicy.prometheus` ligada o pod do backend só aceita conexões do Prometheus, dos
+> pods do frontend e de `allowIngressFrom`: com `frontend.enabled=false`, sem incluir o ingress
+> controller, a API fica inacessível pelo Ingress.
+>
+> `networkPolicy.frontend` também restringe o ingress do backend: sozinha, ela bloqueia o scrape
+> direto do `/metrics` pelo Prometheus e qualquer outro acesso direto ao backend (ex.: um Ingress
+> seu apontando para ele), a menos que `networkPolicy.prometheus` ou outra policy libere.
 
 O banco é sempre SQLite (não há suporte a banco externo) e o modo é escolhido em
 `persistence.type`:
@@ -203,9 +211,11 @@ frontend:
   `/frontend-healthz`, respondido só pelo nginx.
 - A imagem do frontend sai com o chart: a tag padrão é a versão do chart (`frontend.image.tag`),
   ver [Versionamento e releases](development.pt-BR.md#versionamento-e-releases).
-- O frontend não tem NetworkPolicy própria: qualquer pod alcança a UI/API por ele (ainda com
-  autenticação). Com `networkPolicy.prometheus` ligada, o chart libera os pods do frontend até o
-  backend, então o ingress controller só precisa alcançar o frontend.
+- O chart não restringe o ingress do frontend: qualquer pod alcança a UI/API por ele (ainda com
+  autenticação). Com `networkPolicy.frontend` ou `networkPolicy.prometheus` ligada, o chart libera
+  os pods do frontend até o backend, então o ingress controller só precisa alcançar o frontend.
+  Com default-deny de egress, ligue `networkPolicy.frontend`; com default-deny de ingress, crie
+  uma policy sua para o tráfego até o frontend.
 
 ### Imagens, labels e annotations dos pods
 

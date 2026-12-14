@@ -38,12 +38,17 @@ User: {{ .Values.auth.username }} – password generated in the Secret {{ includ
 WARNING: rbac.namespaces is empty: the ClusterRole lets this pod read workload specs (env values) and Argo CD/Flux Helm values in every namespace. List the namespaces you track (rbac.namespaces) to limit it.
 {{- end }}
 
-{{- with .Values.networkPolicy.prometheus }}
-{{- if and .enabled $.Values.frontend.enabled }}
-WARNING: the frontend has no NetworkPolicy of its own: any pod reaches the UI/API through it (authenticated; /metrics is not proxied).
-{{- else if and .enabled $.Values.ingress.enabled (not .allowIngressFrom) }}
+{{- $npProm := .Values.networkPolicy.prometheus }}
+{{- $npFront := dig "frontend" "enabled" false .Values.networkPolicy }}
+{{- if and .Values.frontend.enabled (or $npProm.enabled $npFront) }}
+WARNING: the chart does not restrict ingress to the frontend: any pod reaches the UI/API through it (authenticated; /metrics is not proxied).
+{{- else if and $npProm.enabled .Values.ingress.enabled (not $npProm.allowIngressFrom) }}
 WARNING: networkPolicy.prometheus is on without allowIngressFrom: the Ingress cannot reach the pod.
 {{- end }}
+{{- if and $npFront (not .Values.frontend.enabled) }}
+WARNING: networkPolicy.frontend is ignored with frontend.enabled=false: it creates no policy.
+{{- else if and $npFront .Values.metrics.serviceMonitor.enabled (not $npProm.enabled) }}
+WARNING: networkPolicy.frontend blocks the Prometheus scrape of the backend: turn on networkPolicy.prometheus or allow it with a policy of your own.
 {{- end }}
 
 Prometheus metrics: /metrics {{- if .Values.metrics.serviceMonitor.enabled }} (ServiceMonitor created){{ end }}
