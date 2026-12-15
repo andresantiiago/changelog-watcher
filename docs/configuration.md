@@ -17,16 +17,20 @@ and port). Use `prometheus` for its token, username or password, `prometheus_url
 and `webhook` for webhook URLs. Set each referenced environment variable explicitly.
 
 On upgrade, keep your existing `${VARIABLE_NAME}` references and add their bindings to
-`OUTBOUND_SECRET_BINDINGS`. Replace fallback values in `${VAR:-default}` with values provided by
-the deployment. For Helm, put these settings in `config.extraEnv` and the secret values in a Secret.
+`OUTBOUND_SECRET_BINDINGS`. The `${VAR:-default}` form also requires a binding. Put sensitive
+values in environment variables or Kubernetes Secrets and keep inline defaults non-secret.
+In Helm, use the values below.
 
 ```yaml
 config:
-  extraEnv:
-    OUTBOUND_SECRET_BINDINGS: >-
-      {"prometheus":{"PROM_PROD_TOKEN":"https://thanos.example.com"},
-      "webhook":{"SLACK_WEBHOOK_URL":"https://hooks.slack.com"}}
-    OUTBOUND_PRIVATE_ORIGINS: http://prometheus-dev.monitoring:9090,https://thanos.example.com
+  outboundSecretBindings:
+    prometheus:
+      PROM_PROD_TOKEN: https://thanos.example.com
+    webhook:
+      SLACK_WEBHOOK_URL: https://hooks.slack.com
+  outboundPrivateOrigins:
+    - http://prometheus-dev.monitoring:9090
+    - https://thanos.example.com
 ```
 
 Add approved private origins to `OUTBOUND_PRIVATE_ORIGINS` using exact origins. The backend resolves

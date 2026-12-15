@@ -67,3 +67,16 @@ def test_failed_alert_is_retried_and_chat_format(client, seeded):
     assert "*🚨 Changelog Watcher: 2 alert(s)*" in text and "<https://x/v2.0.0|2.0.0>" in text
     hook = client.get("/api/webhooks").json()[0]
     assert hook["last_status"].endswith("(alerts)") and hook["alert_major"] is True
+
+
+def test_reports_and_alerts_diagnose_missing_webhook_binding(client, seeded):
+    hook = client.post(
+        "/api/webhooks",
+        json={"name": "missing binding", "url": "${CW_TEST_UNBOUND_WEBHOOK}", "alert_major": True},
+    ).json()
+    expected = "no approved outbound secret for this integration"
+
+    result = client.post(f"/api/webhooks/{hook['id']}/test").json()
+    assert not result["ok"] and result["detail"] == expected
+    [alert] = _send()
+    assert not alert["ok"] and alert["detail"] == expected

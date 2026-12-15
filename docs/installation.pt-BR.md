@@ -4,6 +4,13 @@
 
 [← Documentação](README.pt-BR.md)
 
+## Atualização para v1.3.1
+
+**Mudança incompatível nas integrações de saída.** Antes da atualização, autorize as origens
+privadas usadas pela instalação e vincule cada referência a segredo à origem HTTPS correspondente.
+Webhooks e endpoints autenticados do Prometheus passam a exigir HTTPS. O Prometheus autenticado
+também exige um certificado de servidor válido. [Configuração das integrações](configuration.pt-BR.md#integrações-de-saída)
+
 ## Local
 
 Requer Python 3.15+.
@@ -50,6 +57,12 @@ config:
   publicUrl: https://changelog-watcher.empresa.com
   reportCron: "0 9 * * mon"
   timezone: America/Sao_Paulo
+  outboundPrivateOrigins: [http://prometheus-dev.monitoring:9090]
+  outboundSecretBindings:
+    prometheus:
+      PROM_PROD_TOKEN: https://thanos.empresa.com
+    webhook:
+      SLACK_WEBHOOK_URL: https://hooks.slack.com
 
 ingress:
   enabled: true

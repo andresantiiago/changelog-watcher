@@ -17,16 +17,20 @@ na interface ou no seed. O operador vincula cada referência a uma integração 
 `prometheus_url` para a URL dele e `webhook` para URLs de webhook. Defina cada variável referenciada.
 
 Na atualização, mantenha as referências `${NOME_DA_VARIAVEL}` e adicione os vínculos em
-`OUTBOUND_SECRET_BINDINGS`. Substitua os valores padrão em `${VAR:-default}` por valores definidos
-no deploy. No Helm, defina essas opções em `config.extraEnv` e os valores dos segredos em um Secret.
+`OUTBOUND_SECRET_BINDINGS`. A forma `${VAR:-default}` também exige vínculo. Guarde valores
+sensíveis em variáveis de ambiente ou Secrets do Kubernetes e use apenas valores públicos como
+padrão. No Helm, use os valores abaixo.
 
 ```yaml
 config:
-  extraEnv:
-    OUTBOUND_SECRET_BINDINGS: >-
-      {"prometheus":{"PROM_PROD_TOKEN":"https://thanos.example.com"},
-      "webhook":{"SLACK_WEBHOOK_URL":"https://hooks.slack.com"}}
-    OUTBOUND_PRIVATE_ORIGINS: http://prometheus-dev.monitoring:9090,https://thanos.example.com
+  outboundSecretBindings:
+    prometheus:
+      PROM_PROD_TOKEN: https://thanos.example.com
+    webhook:
+      SLACK_WEBHOOK_URL: https://hooks.slack.com
+  outboundPrivateOrigins:
+    - http://prometheus-dev.monitoring:9090
+    - https://thanos.example.com
 ```
 
 Adicione as origens privadas aprovadas a `OUTBOUND_PRIVATE_ORIGINS` com esquema, host e porta exatos.

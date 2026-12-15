@@ -1,3 +1,5 @@
+import pytest
+
 from changelog_watcher.config import Settings
 
 
@@ -32,3 +34,25 @@ def test_empty_env_vars_fall_back_to_defaults(monkeypatch):
         d.log_level,
         d.timezone,
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "diagnostic"),
+    [
+        ("{invalid", "invalid JSON"),
+        ('{"webhook":{"HOOK":"http://hooks.example"}}', "HTTPS origin"),
+        ('{"webhook":{"HOOK":"https://hooks.example/secret"}}', "HTTPS origin"),
+        ('{"webhook":{"HOOK":"https://hooks.example/?token=secret"}}', "HTTPS origin"),
+        ('{"webhook":{"HOOK":"https://hooks.example/#fragment"}}', "HTTPS origin"),
+    ],
+)
+def test_secret_bindings_reject_invalid_values_on_startup(monkeypatch, value, diagnostic):
+    monkeypatch.setenv("OUTBOUND_SECRET_BINDINGS", value)
+    with pytest.raises(ValueError, match=f"OUTBOUND_SECRET_BINDINGS.*{diagnostic}") as exc:
+        Settings.from_env()
+    assert "token=secret" not in str(exc.value)
+
+
+def test_load_outbound_secret_bindings(monkeypatch):
+    monkeypatch.setenv("OUTBOUND_SECRET_BINDINGS", '{"webhook":{"HOOK":"https://hooks.example:443/"}}')
+    assert Settings.from_env().outbound_secret_bindings == {"webhook": {"HOOK": "https://hooks.example:443/"}}

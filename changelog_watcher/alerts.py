@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import safehttp
 from .analysis import compute_statuses, project_versions, pv
-from .config import expand_env, get_settings
+from .config import get_settings
 from .i18n import _
 from .models import AlertSent, Project, Webhook
 from .versioning import STATUS_OUTDATED
@@ -120,17 +120,13 @@ async def send_alerts(session: Session) -> list[dict]:
             alerts = [a for a in find_alerts(session, wh, statuses) if _key(a) not in sent]
             if not alerts:
                 continue
-            url = expand_env(wh.url, "webhook")
-            if not url:
-                result = {"webhook": wh.name, "ok": False, "detail": _("empty URL")}
-            else:
-                lines = alert_lines(alerts)
-                payloads = (
-                    chat_payloads(wh.kind, lines)
-                    if wh.kind in CHAT_KINDS
-                    else [{"event": "changelog_watcher.alert", "markdown": "\n".join(lines), "alerts": alerts}]
-                )
-                result = await post_payloads(wh.name, url, payloads, client)
+            lines = alert_lines(alerts)
+            payloads = (
+                chat_payloads(wh.kind, lines)
+                if wh.kind in CHAT_KINDS
+                else [{"event": "changelog_watcher.alert", "markdown": "\n".join(lines), "alerts": alerts}]
+            )
+            result = await post_payloads(wh.name, wh.url, payloads, client)
             record_status(wh, result, _(" (alerts)"))
             results.append(result)
             if result["ok"]:

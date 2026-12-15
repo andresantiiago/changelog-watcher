@@ -73,6 +73,14 @@ spec:
               value: {{ .Values.config.reportDays | quote }}
             - name: REPORT_SEND_ENABLED
               value: {{ .Values.config.reportSendEnabled | quote }}
+            {{- if not (hasKey (default dict .Values.config.extraEnv) "OUTBOUND_PRIVATE_ORIGINS") }}
+            - name: OUTBOUND_PRIVATE_ORIGINS
+              value: {{ .Values.config.outboundPrivateOrigins | join "," | quote }}
+            {{- end }}
+            {{- if not (hasKey (default dict .Values.config.extraEnv) "OUTBOUND_SECRET_BINDINGS") }}
+            - name: OUTBOUND_SECRET_BINDINGS
+              value: {{ .Values.config.outboundSecretBindings | default dict | toJson | quote }}
+            {{- end }}
             - name: MAX_RELEASE_PAGES
               value: {{ .Values.config.maxReleasePages | quote }}
             - name: LOG_LEVEL

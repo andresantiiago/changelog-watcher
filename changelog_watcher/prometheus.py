@@ -20,7 +20,7 @@ from dataclasses import dataclass
 import httpx
 
 from . import safehttp
-from .config import expand_env
+from .config import UnapprovedOutboundSecret, expand_env
 from .i18n import _
 from .suggest import chart_name as _chart_name
 from .versioning import ghcr_repository, image_repository, image_tag, parse_version
@@ -112,26 +112,28 @@ def build_query(project, deployment, environment) -> str:
 async def instant_query(environment, promql: str, timeout: float = 15.0) -> list[dict]:
     if not environment.prometheus_url:
         raise PrometheusError(_("environment '{env}' has no Prometheus URL", env=environment.name))
-    base_url = expand_env(environment.prometheus_url, "prometheus_url")
-    if not base_url:
-        raise PrometheusError(_("no approved outbound secret for this integration"))
-    url = base_url.rstrip("/") + "/api/v1/query"
-    headers, auth = {}, None
-    if environment.prometheus_auth == "bearer" and environment.prometheus_token:
-        token = expand_env(environment.prometheus_token, "prometheus", url)
-        if not token:
-            raise PrometheusError(_("no approved outbound secret for this integration"))
-        headers["Authorization"] = f"Bearer {token}"
-    elif environment.prometheus_auth == "basic" and environment.prometheus_username:
-        username = expand_env(environment.prometheus_username, "prometheus", url)
-        password = expand_env(environment.prometheus_password, "prometheus", url)
-        if not username or (environment.prometheus_password and not password):
-            raise PrometheusError(_("no approved outbound secret for this integration"))
-        auth = (username, password or "")
     try:
+        base_url = expand_env(environment.prometheus_url, "prometheus_url")
+        if not base_url:
+            raise PrometheusError(_("environment '{env}' has no Prometheus URL", env=environment.name))
+        url = base_url.rstrip("/") + "/api/v1/query"
+        headers, auth = {}, None
+        if environment.prometheus_auth == "bearer" and environment.prometheus_token:
+            token = expand_env(environment.prometheus_token, "prometheus", url)
+            if not token:
+                raise PrometheusError(_("outbound secret is empty"))
+            headers["Authorization"] = f"Bearer {token}"
+        elif environment.prometheus_auth == "basic" and environment.prometheus_username:
+            username = expand_env(environment.prometheus_username, "prometheus", url)
+            password = expand_env(environment.prometheus_password, "prometheus", url)
+            if not username or (environment.prometheus_password and not password):
+                raise PrometheusError(_("outbound secret is empty"))
+            auth = (username, password or "")
         verify = bool(headers or auth) or environment.prometheus_verify_tls
         async with safehttp.client(timeout=timeout, verify=verify, auth=auth) as client:
             resp = await client.get(url, params={"query": promql}, headers=headers)
+    except UnapprovedOutboundSecret as exc:
+        raise PrometheusError(_("no approved outbound secret for this integration")) from exc
     except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL is not an HTTPError
         raise PrometheusError(_("failed to query Prometheus: {error}", error=exc)) from exc
     # Never echo the body: the URL is user-configured, so it would turn this into an SSRF read.

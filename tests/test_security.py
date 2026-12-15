@@ -11,7 +11,14 @@ import respx
 from fastapi.testclient import TestClient
 
 from changelog_watcher import safehttp
-from changelog_watcher.config import Settings, expand_env, get_settings
+from changelog_watcher.config import (
+    SECRET_MASK,
+    Settings,
+    UnapprovedOutboundSecret,
+    expand_env,
+    get_settings,
+    mask_secret,
+)
 from changelog_watcher.models import Environment, Project
 from changelog_watcher.sources import fetch_releases
 from changelog_watcher.sources.github import fetch_file
@@ -23,15 +30,31 @@ def test_expand_env_whole_value_only(monkeypatch):
     monkeypatch.setenv("PROM_TOKEN", "s3cr3t")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_real")
     target = "https://prom.example:9443"
-    settings = Settings(outbound_secret_bindings={"prometheus": {"PROM_TOKEN": target, "GITHUB_TOKEN": target}})
+    webhook = "https://hooks.example"
+    settings = Settings(
+        outbound_secret_bindings={
+            "prometheus": {"PROM_TOKEN": target, "GITHUB_TOKEN": target, "CW_TEST_DEFAULT_TOKEN": target},
+            "webhook": {"CW_TEST_DEFAULT_URL": webhook},
+        }
+    )
     monkeypatch.setattr("changelog_watcher.config.get_settings", lambda: settings)
     assert expand_env("${PROM_TOKEN}", "prometheus", target + "/api/v1/query") == "s3cr3t"
-    assert expand_env("${PROM_TOKEN}", "prometheus", "https://prom.example") == ""
-    assert expand_env("${PROM_TOKEN}", "webhook", target) == ""
-    assert expand_env("${MISSING:-padrao}", "prometheus", target) == ""
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${PROM_TOKEN}", "prometheus", "https://prom.example")
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${PROM_TOKEN}", "webhook", target)
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${MISSING:-padrao}", "prometheus", target)
+    assert expand_env("${CW_TEST_DEFAULT_TOKEN:-default-token}", "prometheus", target) == "default-token"
+    assert expand_env("${CW_TEST_DEFAULT_URL:-https://hooks.example/notify}", "webhook") == f"{webhook}/notify"
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${CW_TEST_DEFAULT_URL:-https://other.example/notify}", "webhook")
     assert expand_env("https://x.example/?t=${PROM_TOKEN}", "webhook") == "https://x.example/?t=${PROM_TOKEN}"
-    assert expand_env("${GITHUB_TOKEN}", "prometheus", target) == ""
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${GITHUB_TOKEN}", "prometheus", target)
     assert expand_env(None, "prometheus", target) is None
+    assert mask_secret("${CW_TEST_DEFAULT_TOKEN:-default-token}") == SECRET_MASK
+    assert mask_secret("${PROM_TOKEN}") == "${PROM_TOKEN}"
 
 
 def _project(**kw):

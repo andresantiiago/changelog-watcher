@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-log = logging.getLogger(__name__)
+import httpx
 
 
 def _bool(value: str | None, default: bool = False) -> bool:
@@ -30,16 +29,30 @@ def _list(value: str | None) -> tuple[str, ...]:
 
 
 def _secret_bindings(value: str) -> dict[str, dict[str, str]]:
+    from .safehttp import origin
+
     if not value:
         return {}
-    bindings = json.loads(value)
-    if not isinstance(bindings, dict) or any(
-        kind not in {"prometheus", "prometheus_url", "webhook"}
-        or not isinstance(entries, dict)
-        or any(not isinstance(origin, str) for origin in entries.values())
-        for kind, entries in bindings.items()
-    ):
-        raise ValueError("OUTBOUND_SECRET_BINDINGS must map integration types to variable names and HTTPS origins")
+    try:
+        bindings = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"OUTBOUND_SECRET_BINDINGS is invalid JSON at line {exc.lineno}, column {exc.colno}") from None
+    if not isinstance(bindings, dict):
+        raise ValueError("OUTBOUND_SECRET_BINDINGS must be a JSON object keyed by integration type")
+    for kind, entries in bindings.items():
+        if kind not in {"prometheus", "prometheus_url", "webhook"} or not isinstance(entries, dict):
+            raise ValueError("OUTBOUND_SECRET_BINDINGS must map integration types to objects")
+        for name, value in entries.items():
+            if not _ENV_NAME.fullmatch(name):
+                raise ValueError("OUTBOUND_SECRET_BINDINGS keys must be valid environment variable names")
+            target = origin(value) if isinstance(value, str) else None
+            if target and target[0] == "https" and 0 < target[2] <= 65535:
+                url = httpx.URL(value)
+                if url.raw_path in (b"", b"/") and not url.fragment:
+                    continue
+            raise ValueError(
+                f"OUTBOUND_SECRET_BINDINGS requires an HTTPS origin without a path, query or fragment for {name}"
+            )
     return bindings
 
 
@@ -142,7 +155,8 @@ def get_settings() -> Settings:
     return Settings.from_env()
 
 
-_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PLACEHOLDER = re.compile(rf"\$\{{({_ENV_NAME.pattern})(?::-([^}}]*))?\}}")
 
 
 # The app's own credentials: a placeholder must never resolve to them, or anyone able to edit
@@ -161,6 +175,10 @@ _APP_SECRETS = frozenset(
 )
 
 
+class UnapprovedOutboundSecret(ValueError):
+    pass
+
+
 def expand_env(value: str | None, integration: str, destination: str | None = None) -> str | None:
     """Resolve a whole-field secret reference only for its approved integration and HTTPS origin."""
     from .safehttp import origin
@@ -168,20 +186,24 @@ def expand_env(value: str | None, integration: str, destination: str | None = No
     m = _PLACEHOLDER.fullmatch((value or "").strip())
     if not m:
         return value
-    name = m.group(1)
+    name, fallback = m.groups()
     approved = get_settings().outbound_secret_bindings.get(integration, {}).get(name)
     expected = origin(approved) if approved else None
-    secret = os.environ.get(name, "")
+    if name in _APP_SECRETS or expected is None or expected[0] != "https":
+        raise UnapprovedOutboundSecret(name)
+    secret = os.environ.get(name, fallback or "")
+    if not secret:
+        return ""
     actual = origin(destination if destination is not None else secret)
-    if name not in _APP_SECRETS and expected and expected[0] == "https" and actual == expected:
-        return secret
-    log.warning("outbound secret reference ${%s} has no matching binding for %s", name, integration)
-    return ""
+    if actual != expected:
+        raise UnapprovedOutboundSecret(name)
+    return secret
 
 
 SECRET_MASK = "********"
 
 
 def mask_secret(value: str | None) -> str | None:
-    """Hide secrets in API responses (placeholders are shown as-is)."""
-    return value if not value or _PLACEHOLDER.fullmatch(value.strip()) else SECRET_MASK
+    """Hide secret values and inline defaults in API responses."""
+    reference = _PLACEHOLDER.fullmatch((value or "").strip())
+    return value if not value or (reference and reference.group(2) is None) else SECRET_MASK
