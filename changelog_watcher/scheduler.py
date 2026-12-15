@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from .config import get_settings
 from .db import session_scope
-from .models import AppSetting, Webhook
+from .models import AppSetting
 from .refresh import run_refresh
 from .report import create_report
 from .webhooks import deliver_report
@@ -24,9 +24,8 @@ async def scheduled_report() -> None:
     await run_refresh()
     with session_scope() as s:
         report = create_report(s, trigger="schedule")
-        if settings.report_send_enabled:
-            hooks = list(s.scalars(select(Webhook).where(Webhook.enabled.is_(True))))
-            await deliver_report(s, report, hooks)
+    if settings.report_send_enabled:
+        await deliver_report(report.id)
 
 
 def effective_schedule() -> dict:

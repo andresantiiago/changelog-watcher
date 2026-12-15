@@ -48,19 +48,15 @@ def main(argv: list[str] | None = None) -> None:
 
         print(json.dumps(asyncio.run(run_refresh()), indent=2, ensure_ascii=False))
     elif args.cmd == "report":
-        from sqlalchemy import select
-
-        from .models import Webhook
         from .report import create_report
         from .webhooks import deliver_report
 
         async def run():
             with session_scope() as s:
                 report = create_report(s, days=args.days)
-                print(report.markdown)
-                if args.send:
-                    hooks = list(s.scalars(select(Webhook).where(Webhook.enabled.is_(True))))
-                    print(json.dumps(await deliver_report(s, report, hooks), indent=2, ensure_ascii=False))
+            print(report.markdown)
+            if args.send:
+                print(json.dumps(await deliver_report(report.id), indent=2, ensure_ascii=False))
 
         asyncio.run(run())
 

@@ -7,9 +7,11 @@ import re
 from datetime import UTC, datetime
 
 import httpx
+from sqlalchemy import select
 
 from . import safehttp
 from .config import expand_env, get_settings
+from .db import session_scope
 from .i18n import _
 from .models import Report, Webhook, utcnow
 from .report import EOL_ICON, STATUS_ICON, _pct, eol_when
@@ -203,17 +205,32 @@ def record_status(webhook: Webhook, result: dict, suffix: str = "") -> None:
     webhook.last_status = ("OK" if result["ok"] else _("ERROR")) + f": {result.get('detail', '')}{suffix}"
 
 
-async def deliver_report(session, report: Report, webhooks: list[Webhook]) -> list[dict]:
+async def deliver_report(report_id: int, webhook_ids: list[int] | None = None) -> list[dict]:
+    with session_scope() as session:
+        report = session.get(Report, report_id)
+        if report is None:
+            return []
+        stmt = select(Webhook).where(Webhook.enabled.is_(True))
+        if webhook_ids:
+            stmt = stmt.where(Webhook.id.in_(webhook_ids))
+        webhooks = list(session.scalars(stmt))
+
     results = []
     async with safehttp.client(timeout=get_settings().http_timeout) as client:
         for wh in webhooks:
-            if not wh.enabled:
-                continue
             result = await send_webhook(wh, report.data, report.markdown, client)
-            result["sent_at"] = datetime.now(UTC).isoformat()
-            record_status(wh, result)
+            sent_at = datetime.now(UTC)
+            result["sent_at"] = sent_at.isoformat()
+            with session_scope() as session:
+                # Serialize read-modify-write across the server and CLI, after the network call.
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                stored_report = session.get(Report, report_id)
+                if stored_report is not None:
+                    stored_report.delivery = [*(stored_report.delivery or []), result]
+                stored_hook = session.get(Webhook, wh.id)
+                if stored_hook is not None:
+                    record_status(stored_hook, result)
             results.append(result)
             if not result["ok"]:
                 log.warning("webhook %s failed: %s", wh.name, result.get("detail"))
-    report.delivery = list(report.delivery or []) + results
     return results
