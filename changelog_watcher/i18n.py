@@ -108,6 +108,7 @@ _PT_BR: dict[str, str] = {
     "enter the URL of the releases page": "informe a URL da página de releases",
     "no version found on the page": "nenhuma versão encontrada na página",
     "invalid Docker Hub image: '{repo}'": "imagem Docker Hub inválida: '{repo}'",
+    "invalid Quay.io repository: '{repo}'": "repositório Quay.io inválido: '{repo}'",
     "invalid GitHub repository: '{repo}' (use owner/repo)": "repositório GitHub inválido: '{repo}' (use owner/repo)",
     "invalid GitLab project: '{repo}' (use group/project)": "projeto GitLab inválido: '{repo}' (use grupo/projeto)",
     "enter the chart name (chart_name) for Helm sources": "informe o nome do chart (chart_name) para fontes Helm",
@@ -120,6 +121,7 @@ _PT_BR: dict[str, str] = {
     "GitHub search (★ {stars})": "busca no GitHub (★ {stars})",
     "image on ghcr.io": "imagem no ghcr.io",
     "image on Docker Hub": "imagem no Docker Hub",
+    "image on Quay.io": "imagem no Quay.io",
     # prometheus
     "set the namespace and workload name": "defina namespace e nome do workload",
     "set the namespace and Helm release name": "defina namespace e nome do release Helm",
@@ -157,6 +159,7 @@ _PT_BR: dict[str, str] = {
     "GitLab Tags": "GitLab Tags",
     "Helm repository (index.yaml)": "Repositório Helm (index.yaml)",
     "Docker Hub (tags)": "Docker Hub (tags)",
+    "Quay.io (tags)": "Quay.io (tags)",
     "CHANGELOG.md file": "Arquivo CHANGELOG.md",
     "Web page listing the versions": "Página web com as versões",
     "No detection (manual version)": "Sem detecção (versão manual)",

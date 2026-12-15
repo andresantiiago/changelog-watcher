@@ -1,3 +1,4 @@
+import asyncio
 import re
 
 import httpx
@@ -206,6 +207,61 @@ def test_dockerhub_hint_line_major_patch():
             return await fetch_releases(p, c, Settings(max_release_pages=1), hints=["12.5"])
 
     assert sorted(r.tag for r in asyncio.run(go())) == ["12.22", "17.2"]
+
+
+QUAY_TAGS = "https://quay.io/api/v1/repository/argoproj/argocd/tag/"
+
+
+@respx.mock
+def test_quay_tags_filtered_paginated_and_floating_dropped():
+    def page(n, names, more):
+        respx.get(QUAY_TAGS, params={"page": str(n), "limit": "100", "onlyActiveTags": "true"}).mock(
+            return_value=httpx.Response(
+                200, json={"tags": [{"name": t, "start_ts": 1714521600} for t in names], "has_additional": more}
+            )
+        )
+
+    page(1, ["latest", "sha256-abc.att", "v2.9", "v2.9.3"], True)
+    page(2, ["v2.8.0"], True)  # beyond MAX_RELEASE_PAGES=2: page 3 is never requested
+    p = _project(source_type="quay", repository="quay.io/argoproj/argocd:v2.9.3")
+
+    async def go():
+        async with httpx.AsyncClient() as c:
+            return await fetch_releases(p, c, Settings(max_release_pages=2))
+
+    rels = asyncio.run(go())
+    assert [r.tag for r in rels] == ["v2.9.3", "v2.8.0"]
+    assert rels[0].published_at.date().isoformat() == "2024-05-01"
+    assert rels[0].url == "https://quay.io/repository/argoproj/argocd?tab=tags&tag=v2.9.3"
+
+
+@respx.mock
+def test_quay_hint_line_major_patch_and_tag_pattern():
+    def tags(*names):
+        return httpx.Response(200, json={"tags": [{"name": t} for t in names], "has_additional": False})
+
+    respx.get(QUAY_TAGS, params={"filter_tag_name": "like:12."}).mock(return_value=tags("12.22-alpine", "12.22"))
+    respx.get(QUAY_TAGS).mock(return_value=tags("17.2-alpine", "17.2"))
+    p = _project(
+        source_type="quay",
+        repository="argoproj/argocd",
+        version_scheme="major_patch",
+        tag_pattern=r"-alpine$",
+    )
+
+    async def go():
+        async with httpx.AsyncClient() as c:
+            return await fetch_releases(p, c, Settings(max_release_pages=1), hints=["12.5"])
+
+    assert sorted(r.tag for r in asyncio.run(go())) == ["12.22-alpine", "17.2-alpine"]
+
+
+@pytest.mark.parametrize(
+    "repository", ["nginx", "a/b/c", "org/..", "../app", "org/app?page=2", "org/app#x", "org/%2e%2e", "org /app"]
+)
+def test_quay_invalid_repository(repository):
+    with pytest.raises(SourceError, match=re.escape(repository)):
+        asyncio.run(_run(_project(source_type="quay", repository=repository)))
 
 
 def test_changelog_tags_match_tag_pattern():

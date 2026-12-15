@@ -27,40 +27,32 @@ def _repo(project) -> str:
     return repo
 
 
-async def _page(client, url, params, project, repo, out: dict[str, ReleaseData]):
-    resp = await get_json(client, url, params=params)
-    body = resp.json()
-    for item in body.get("results", []):
-        name = item["name"]
-        if project.tag_pattern:
-            if not re.search(project.tag_pattern, name):
-                continue
-        elif not DEFAULT_TAG.match(name):
-            continue
-        out[name] = ReleaseData(
-            tag=name,
-            published_at=parse_datetime(item.get("tag_last_pushed") or item.get("last_updated")),
-            url=f"https://hub.docker.com/r/{repo.removeprefix('library/')}/tags?name={name}",
-        )
-    return body.get("next")
+async def collect_tags(project, settings, pages, tag_url, hints: list[str] | None = None) -> list[ReleaseData]:
+    """Filtering shared by the image registries (Docker Hub, Quay.io).
 
-
-async def fetch_tags(project, client: httpx.AsyncClient, settings, hints: list[str] | None = None) -> list[ReleaseData]:
-    """Docker Hub tags ordered by push date.
-
-    The listing is capped (MAX_RELEASE_PAGES), so for every version currently
-    deployed (``hints``) we also query its ``major.minor`` line explicitly –
-    otherwise old release lines would be missing their bugfix versions.
+    ``pages(line)`` yields each page of the tag listing as ``(name, published_at)`` pairs,
+    narrowed to tags containing ``line`` when given. The listing is capped
+    (MAX_RELEASE_PAGES), so for every version currently deployed (``hints``) we also
+    query its ``major.minor`` line explicitly – otherwise old release lines would be
+    missing their bugfix versions.
     """
-    repo = _repo(project)
     out: dict[str, ReleaseData] = {}
-    url: str | None = f"{HUB}/repositories/{repo}/tags"
-    params: dict | None = {"page_size": 100, "ordering": "last_updated"}
-    for _page_n in range(settings.max_release_pages):
-        if not url:
-            break
-        url = await _page(client, url, params, project, repo, out)
-        params = None
+
+    async def read(line: str | None):
+        page_n = 0
+        async for items in pages(line):
+            for name, published_at in items:
+                if project.tag_pattern:
+                    if not re.search(project.tag_pattern, name):
+                        continue
+                elif not DEFAULT_TAG.match(name):
+                    continue
+                out[name] = ReleaseData(tag=name, published_at=published_at, url=tag_url(name))
+            page_n += 1
+            if page_n >= settings.max_release_pages:
+                break
+
+    await read(None)
 
     lines = set()
     for hint in hints or []:
@@ -69,15 +61,10 @@ async def fetch_tags(project, client: httpx.AsyncClient, settings, hints: list[s
             # major_patch (postgres 16.2): the release line is the major ("16." substring filter).
             lines.add(f"{v.major}." if project.version_scheme == "major_patch" else f"{v.major}.{v.minor}")
     for line in sorted(lines):
-        url, params = f"{HUB}/repositories/{repo}/tags", {"page_size": 100, "ordering": "last_updated", "name": line}
-        for _page_n in range(settings.max_release_pages):
-            try:
-                url = await _page(client, url, params, project, repo, out)
-            except SourceError, httpx.HTTPError:
-                break
-            params = None
-            if not url:
-                break
+        try:
+            await read(line)
+        except SourceError, httpx.HTTPError:
+            continue
 
     # "1.27" is usually a floating alias of the newest 1.27.x: drop X.Y tags
     # when an X.Y.Z exists (projects like postgres only publish X.Y).
@@ -91,3 +78,26 @@ async def fetch_tags(project, client: httpx.AsyncClient, settings, hints: list[s
         for name, r in out.items()
         if not ((m := _TWO_PARTS.match(name)) and (int(m.group(1)), int(m.group(2))) in full_lines)
     ]
+
+
+async def fetch_tags(project, client: httpx.AsyncClient, settings, hints: list[str] | None = None) -> list[ReleaseData]:
+    """Docker Hub tags ordered by push date."""
+    repo = _repo(project)
+
+    async def pages(line: str | None):
+        url: str | None = f"{HUB}/repositories/{repo}/tags"
+        params: dict | None = {"page_size": 100, "ordering": "last_updated"}
+        if line:
+            params["name"] = line
+        while url:
+            body = (await get_json(client, url, params=params)).json()
+            yield [
+                (i["name"], parse_datetime(i.get("tag_last_pushed") or i.get("last_updated")))
+                for i in body.get("results", [])
+            ]
+            url, params = body.get("next"), None
+
+    def tag_url(name: str) -> str:
+        return f"https://hub.docker.com/r/{repo.removeprefix('library/')}/tags?name={name}"
+
+    return await collect_tags(project, settings, pages, tag_url, hints)

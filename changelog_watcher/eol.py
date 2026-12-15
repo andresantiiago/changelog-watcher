@@ -106,7 +106,14 @@ def candidates(project: Project) -> list[str]:
     repo = (project.repository or "").strip().rstrip("/")
     if project.source_type == "helm_index":
         out.append(_norm(project.chart_name))
-    elif project.source_type in ("github_releases", "github_tags", "gitlab_releases", "gitlab_tags", "dockerhub"):
+    elif project.source_type in (
+        "github_releases",
+        "github_tags",
+        "gitlab_releases",
+        "gitlab_tags",
+        "dockerhub",
+        "quay",
+    ):
         last = repo.split("/")[-1].split(":")[0].removesuffix(".git")
         out.append(_norm(last))
     return [c for i, c in enumerate(out) if c and c not in out[:i]]
