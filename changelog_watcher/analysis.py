@@ -438,7 +438,12 @@ def release_dict(rel: Release, version: Version | None = None) -> dict:
 
 
 def recent_releases(
-    session: Session, days: int = 7, now: datetime | None = None, environment_ids: set[int] | None = None
+    session: Session,
+    days: int = 7,
+    now: datetime | None = None,
+    environment_ids: set[int] | None = None,
+    *,
+    include_version_scheme: bool = False,
 ) -> list[dict]:
     now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
@@ -459,7 +464,7 @@ def recent_releases(
                 item["project"] = project.name
                 item["deployed"] = deployed
                 item["level"] = release_level(v, currents)
-                if environment_ids is not None:
+                if include_version_scheme:
                     item["version_scheme"] = project.version_scheme
                 out.append(item)
     out.sort(key=lambda r: r["published_at"] or "", reverse=True)

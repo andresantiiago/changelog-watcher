@@ -28,18 +28,22 @@ WEBHOOK_KINDS = {
 
 
 def filter_data(data: dict, environment_ids: list[int] | None = None) -> dict:
-    ids = {e["id"] for e in data["environments"]}
-    if environment_ids:
-        ids.intersection_update(environment_ids)
+    report_ids = {e["id"] for e in data["environments"]}
+    ids = report_ids.intersection(environment_ids) if environment_ids else report_ids
+    narrowed = bool(environment_ids and (not ids or ids != report_ids))
     names = {e["name"] for e in data["environments"] if e["id"] in ids}
     releases = []
     for release in data["new_releases"]:
-        deployed = {name: value for name, value in release["deployed"].items() if name in names}
-        if not deployed:
+        original = release["deployed"]
+        deployed = {name: value for name, value in original.items() if name in names}
+        # Keep release-only projects for a full delivery. Old scoped reports can still
+        # contain deployments outside the environments saved with the report.
+        if not deployed and (narrowed or original):
             continue
-        if deployed != release["deployed"]:
+        if deployed != original:
             scheme = release.get("version_scheme")
-            # Older stored reports did not record the scheme. A canonical two-part version identifies major.patch.
+            # Reuse the normalized release version. Old snapshots lack the scheme;
+            # a two-part normalized version identifies major.patch.
             raw = release.get("version") or ""
             two_part = scheme == "major_patch" if scheme else raw.partition("-")[0].count(".") == 1
             version = parse_version(raw, two_part=two_part)
@@ -47,7 +51,7 @@ def filter_data(data: dict, environment_ids: list[int] | None = None) -> dict:
             level = release_level(version, currents) if version else STATUS_UNKNOWN
             release = {**release, "deployed": deployed, "level": level}
         releases.append(release)
-    if len(names) == len(data["environments"]) and releases == data["new_releases"]:
+    if not narrowed and releases == data["new_releases"]:
         return data
     out = dict(data)
     out["environments"] = [e for e in data["environments"] if e["id"] in ids]
