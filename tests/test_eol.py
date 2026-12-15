@@ -73,6 +73,7 @@ def test_resolve_product():
         eol.resolve_product(p(name="web", source_type="dockerhub", repository="library/nginx"), products, True)
         == "nginx"
     )
+    assert eol.resolve_product(p(name="web", source_type="quay", repository="org/redis:7"), products, True) == "redis"
     assert eol.resolve_product(p(name="redis"), products, False) is None  # auto match off
     assert eol.resolve_product(p(name="redis", eol_product="none"), products, True) is None
     assert eol.resolve_product(p(name="x", eol_product="kubernetes"), None, False) == "kubernetes"

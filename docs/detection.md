@@ -94,7 +94,7 @@ suggestions come, in this order, from:
    public.ecr.aws, mcr.microsoft.com, registry.gitlab.com, docker.elastic.co), so the API does
    not reach hosts of the internal network;
 2. an internal registry image (e.g. `registry.intranet/nginx:1.30.0`): looks up the public image
-   it mirrors, with the same tag (or digest), and uses its label or the Docker Hub image. Tries,
+   it mirrors, with the same tag (or digest), and uses its label or the Docker Hub / Quay.io image. Tries,
    in this order: the original registry when it is in the path
    (`harbor.corp/proxy/quay.io/org/app` → `quay.io/org/app`), `ghcr.io` and Docker Hub with the
    last two path segments, and the Docker Hub images with the same name that are official or
@@ -102,7 +102,7 @@ suggestions come, in this order, from:
 3. an image on `ghcr.io` → the GitHub repository with the same name;
 4. [Artifact Hub](https://artifacthub.io): Helm repositories with a chart of the same name,
    compared by `appVersion` (official or with at least 5 stars);
-5. the image on Docker Hub (`dockerhub` source);
+5. the image on Docker Hub (`dockerhub` source) or quay.io (`quay` source);
 6. a GitHub search for repositories with the same name and at least 50 stars, by stars (use
    `GITHUB_TOKEN` to avoid the limit of 10 unauthenticated searches/min).
 

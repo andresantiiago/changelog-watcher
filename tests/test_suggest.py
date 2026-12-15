@@ -158,6 +158,25 @@ def test_suggest_source_only_public_registries(client):
     assert not internal.called and not metadata.called  # registry not listed and realm on another domain
 
 
+def test_suggest_source_quay_image_and_mirror(client):
+    with respx.mock(assert_all_called=False) as mock:
+        mock.route(host="testserver").pass_through()
+        mock.get(host="api.github.com").mock(return_value=httpx.Response(200, json={"items": []}))
+        mock.get(host="artifacthub.io").mock(return_value=httpx.Response(200, json={"packages": []}))
+        base = "https://quay.io/v2/prometheus/prometheus"
+        mock.get(f"{base}/manifests/v3.1.0").mock(
+            return_value=httpx.Response(200, json={"config": {"digest": "sha256:c"}})
+        )
+        mock.get(f"{base}/blobs/sha256:c").mock(return_value=httpx.Response(200, json={"config": {"Labels": {}}}))
+        for image in ("quay.io/prometheus/prometheus:v3.1.0", "harbor.corp/proxy/quay.io/prometheus/prometheus:v3.1.0"):
+            r = client.get("/api/suggest-source", params={"image": image})
+            assert [(c["source_type"], c["repository"]) for c in r.json()["candidates"]] == [
+                ("quay", "prometheus/prometheus")
+            ]
+        r = client.get("/api/suggest-source", params={"image": "quay.io/org/team/app:1.0"})
+        assert "quay" not in [c["source_type"] for c in r.json()["candidates"]]
+
+
 def test_chart_name():
     from changelog_watcher.suggest import chart_name
 

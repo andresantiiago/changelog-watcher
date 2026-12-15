@@ -112,6 +112,8 @@ function repoUrl(p) {
       const name = r.replace(/^docker\.io\//, "").split(":")[0];
       return name.includes("/") ? `https://hub.docker.com/r/${name}` : `https://hub.docker.com/_/${name}`;
     }
+    case "quay":
+      return `https://quay.io/repository/${r.replace(/^quay\.io\//, "").split(":")[0]}`;
     default:
       return r.startsWith("http") ? r : null;
   }
@@ -756,6 +758,7 @@ function projectForm(p = null, isNew = !p, hint = {}) {
   const hints = {
     github_releases: "owner/repo", github_tags: "owner/repo", gitlab_releases: "grupo/projeto", gitlab_tags: "grupo/projeto",
     helm_index: t("Helm repository URL, e.g. https://argoproj.github.io/argo-helm"), dockerhub: t("image, e.g. library/nginx or bitnami/redis"),
+    quay: t("image, e.g. quay.io/prometheus/prometheus"),
     changelog: t("URL of the CHANGELOG.md (raw or github.com/.../blob/...)"),
     webpage: t("URL of the page listing the versions – use the tag pattern to ignore other versions mentioned"),
   };
@@ -1170,7 +1173,7 @@ async function viewDiscover(view) {
   };
   $("#dc-all", view).addEventListener("click", async (e) => {
     const todo = comps().filter(({ c }) => !c.project);
-    if (!confirm(t("Monitor {n} image(s)? Each image becomes an application. Without a known repository, the Docker Hub image is used – adjust it later in Applications.", { n: todo.length }))) return;
+    if (!confirm(t("Monitor {n} image(s)? Each image becomes an application. Without a known repository, the Docker Hub or Quay.io image is used – adjust it later in Applications.", { n: todo.length }))) return;
     e.target.disabled = true;
     let ok = 0; const fails = [];
     for (const { c } of todo) {
@@ -1179,7 +1182,7 @@ async function viewDiscover(view) {
       const repository = sg.repository || image;
       if (!repository) { fails.push(`${sg.name}: ${t("no image/repository")}`); continue; }
       try {
-        await api("/api/projects?refresh=false", { method: "POST", body: { ...sg, repository, source_type: sg.repository ? "github_releases" : "dockerhub",
+        await api("/api/projects?refresh=false", { method: "POST", body: { ...sg, repository, source_type: sg.repository ? "github_releases" : image.startsWith("quay.io/") ? "quay" : "dockerhub",
           deployments: { [st.env]: { version_source: "prometheus" } } } });
         ok++;
       } catch (err) { fails.push(`${sg.name}: ${err.message}`); }

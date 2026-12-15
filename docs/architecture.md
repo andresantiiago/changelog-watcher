@@ -8,7 +8,7 @@
 
 ```
 changelog_watcher/
-  sources/      release sources (github, gitlab, helm, dockerhub, changelog, web page)
+  sources/      release sources (github, gitlab, helm, dockerhub, quay, changelog, web page)
   prometheus.py detection of the version in use via kube_pod_container_info
   kube.py       detection via the Kubernetes API (workload image, Argo CD, Flux)
   versioning.py version parsing and bugfix/minor/major classification
@@ -33,10 +33,11 @@ from Prometheus itself.
 
 ## Known limitations
 
-- **Docker Hub** does not tell the original publication date of a tag, only the last push —
-  rebuilt images (e.g. CVE fixes) may have newer dates. Without `tag_pattern`, only "pure"
-  version tags are considered (variants like `-alpine` are ignored; the version in use
+- **Docker Hub** and **Quay.io** do not tell the original publication date of a tag, only the
+  last push — rebuilt images (e.g. CVE fixes) may have newer dates. Without `tag_pattern`, only
+  "pure" version tags are considered (variants like `-alpine` are ignored; the version in use
   `1.25.3-alpine` becomes `1.25.3`).
+- Only public **Quay.io** repositories are supported (no token).
 - The GitHub API without a token allows 60 requests/hour — set `GITHUB_TOKEN`.
 - Paginated sources (`MAX_RELEASE_PAGES`) only look at the N×100 most recent versions. Very old
   versions in use may have no date (libyears not computed).

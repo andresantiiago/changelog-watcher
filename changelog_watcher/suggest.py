@@ -78,6 +78,15 @@ def _registry(image: str) -> tuple[str, str]:
     return first, rest
 
 
+def _registry_source(host: str, path: str) -> tuple[str, str] | None:
+    """The tag source (type, repository) for an image of a registry we can list, if any."""
+    if host == "registry-1.docker.io":
+        return "dockerhub", path.removeprefix("library/")
+    if host == "quay.io" and path.count("/") == 1:  # namespace/repository only
+        return "quay", path
+    return None
+
+
 class _NotFound(Exception):
     """The image (or that tag) does not exist in the registry, or needs credentials."""
 
@@ -161,18 +170,15 @@ async def _public_refs(client: httpx.AsyncClient, image: str) -> list[str]:
 
 
 async def _mirror_source(client: httpx.AsyncClient, image: str) -> list[dict]:
-    """First public image with the same name and tag (or digest): its label and, on Docker Hub, the image."""
+    """First public image with the same name and tag (or digest): its label and, on Docker Hub or quay.io, the image."""
     for ref in await _public_refs(client, image):
         try:
             labels = await _image_labels(client, ref)
         except _NotFound:
             continue
         out = _source_label(labels, _("label of the equivalent public image {ref}", ref=ref))
-        host, path = _registry(ref)
-        if host == "registry-1.docker.io":
-            out.append(
-                _candidate("dockerhub", path.removeprefix("library/"), _("equivalent public image {ref}", ref=ref))
-            )
+        if source := _registry_source(*_registry(ref)):
+            out.append(_candidate(*source, _("equivalent public image {ref}", ref=ref)))
         return out
     return []
 
@@ -254,17 +260,15 @@ async def suggest_sources(
     images, charts, repos = results[:k], results[k : k + n], results[k + n :]
     gh = ghcr_repository(repo or "")
     ghcr = [_candidate("github_releases", gh, _("image on ghcr.io"))] if gh else []
-    host, path = _registry(image) if image else ("", "")
-    hub = (
-        [_candidate("dockerhub", path.removeprefix("library/"), _("image on Docker Hub"))]
-        if host == "registry-1.docker.io"
-        else []
-    )
+    registry = []
+    if image and (source := _registry_source(*_registry(image))):
+        reason = _("image on Quay.io") if source[0] == "quay" else _("image on Docker Hub")
+        registry.append(_candidate(*source, reason))
 
     # Most reliable first: the image's own label (or its public equivalent's), then registry/chart
     # hints, GitHub search last.
     out, seen = [], set()
-    for c in [*sum(images, []), *ghcr, *sum(charts, []), *hub, *sum(repos, [])]:
+    for c in [*sum(images, []), *ghcr, *sum(charts, []), *registry, *sum(repos, [])]:
         key = (c["source_type"], c["repository"].lower())
         if key not in seen:
             seen.add(key)
