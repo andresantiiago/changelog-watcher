@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-from urllib.parse import urlsplit
 
 import httpx
 
 from ..i18n import _
+from ..safehttp import origin
 from ..versioning import parse_version
 from .base import ReleaseData, SourceError, get_json, paged, parse_datetime
 
@@ -16,7 +16,7 @@ def _headers(settings, api: str) -> dict:
     """The token only goes to the API the operator configured (GITHUB_API_URL), never to a
     project's ``source_url``: anyone editing a project could point it at their own host."""
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    if settings.github_token and api == settings.github_api_url:
+    if settings.github_token and api == settings.github_api_url and (target := origin(api)) and target[0] == "https":
         headers["Authorization"] = f"Bearer {settings.github_token}"
     return headers
 
@@ -93,11 +93,14 @@ async def fetch_tags(
 
 async def fetch_file(url: str, client: httpx.AsyncClient, settings) -> str:
     """Fetch a raw file. github.com blob URLs are rewritten to raw URLs."""
-    if "github.com/" in url and "/blob/" in url:
-        url = url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/", 1)
+    if origin(url) == origin("https://github.com"):
+        parsed = httpx.URL(url)
+        if "/blob/" in parsed.path:
+            url = str(parsed.copy_with(host="raw.githubusercontent.com", path=parsed.path.replace("/blob/", "/", 1)))
     headers = {}
-    trusted = {"raw.githubusercontent.com", urlsplit(settings.github_api_url).hostname}
-    if settings.github_token and urlsplit(url).hostname in trusted:
+    trusted = {origin("https://raw.githubusercontent.com"), origin(settings.github_api_url)}
+    target = origin(url)
+    if settings.github_token and target and target[0] == "https" and target in trusted:
         headers["Authorization"] = f"Bearer {settings.github_token}"
     resp = await get_json(client, url, headers=headers)
     return resp.text

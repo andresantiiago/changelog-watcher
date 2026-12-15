@@ -120,7 +120,7 @@ async def send_alerts(session: Session) -> list[dict]:
             alerts = [a for a in find_alerts(session, wh, statuses) if _key(a) not in sent]
             if not alerts:
                 continue
-            url = expand_env(wh.url)
+            url = expand_env(wh.url, "webhook")
             if not url:
                 result = {"webhook": wh.name, "ok": False, "detail": _("empty URL")}
             else:

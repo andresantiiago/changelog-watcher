@@ -163,7 +163,7 @@ config:
     bugfixes: 3   # bugfix versions behind
   # If true, the seed file (below) overwrites changes made in the UI.
   seedOverwrite: false
-  # Extra (non-secret) variables.
+  # Extra (non-secret) variables, including OUTBOUND_PRIVATE_ORIGINS and OUTBOUND_SECRET_BINDINGS.
   extraEnv: {}
 
 # SQLite database storage.
@@ -183,7 +183,7 @@ persistence:
   existingClaim: ""       # use an existing PVC instead of creating one
 
 # Secrets exposed as environment variables. They can be referenced in the
-# seed/UI as ${NAME}, e.g. prometheus_token: ${PROM_PROD_TOKEN}
+# seed/UI as ${NAME} when registered in config.extraEnv.OUTBOUND_SECRET_BINDINGS.
 secrets:
   create: true
   # Use an existing Secret instead of creating one.

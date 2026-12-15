@@ -112,19 +112,30 @@ def build_query(project, deployment, environment) -> str:
 async def instant_query(environment, promql: str, timeout: float = 15.0) -> list[dict]:
     if not environment.prometheus_url:
         raise PrometheusError(_("environment '{env}' has no Prometheus URL", env=environment.name))
-    url = expand_env(environment.prometheus_url).rstrip("/") + "/api/v1/query"
+    base_url = expand_env(environment.prometheus_url, "prometheus_url")
+    if not base_url:
+        raise PrometheusError(_("no approved outbound secret for this integration"))
+    url = base_url.rstrip("/") + "/api/v1/query"
     headers, auth = {}, None
     if environment.prometheus_auth == "bearer" and environment.prometheus_token:
-        headers["Authorization"] = f"Bearer {expand_env(environment.prometheus_token)}"
+        token = expand_env(environment.prometheus_token, "prometheus", url)
+        if not token:
+            raise PrometheusError(_("no approved outbound secret for this integration"))
+        headers["Authorization"] = f"Bearer {token}"
     elif environment.prometheus_auth == "basic" and environment.prometheus_username:
-        auth = (expand_env(environment.prometheus_username) or "", expand_env(environment.prometheus_password) or "")
+        username = expand_env(environment.prometheus_username, "prometheus", url)
+        password = expand_env(environment.prometheus_password, "prometheus", url)
+        if not username or (environment.prometheus_password and not password):
+            raise PrometheusError(_("no approved outbound secret for this integration"))
+        auth = (username, password or "")
     try:
-        async with safehttp.client(timeout=timeout, verify=environment.prometheus_verify_tls, auth=auth) as client:
+        verify = bool(headers or auth) or environment.prometheus_verify_tls
+        async with safehttp.client(timeout=timeout, verify=verify, auth=auth) as client:
             resp = await client.get(url, params={"query": promql}, headers=headers)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL is not an HTTPError
         raise PrometheusError(_("failed to query Prometheus: {error}", error=exc)) from exc
     # Never echo the body: the URL is user-configured, so it would turn this into an SSRF read.
-    if resp.status_code >= 400:
+    if not resp.is_success:
         raise PrometheusError(_("Prometheus answered HTTP {status}", status=resp.status_code))
     try:
         body = resp.json()

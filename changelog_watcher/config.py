@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,20 @@ def _list(value: str | None) -> tuple[str, ...]:
     return tuple(x.strip() for x in (value or "").split(",") if x.strip())
 
 
+def _secret_bindings(value: str) -> dict[str, dict[str, str]]:
+    if not value:
+        return {}
+    bindings = json.loads(value)
+    if not isinstance(bindings, dict) or any(
+        kind not in {"prometheus", "prometheus_url", "webhook"}
+        or not isinstance(entries, dict)
+        or any(not isinstance(origin, str) for origin in entries.values())
+        for kind, entries in bindings.items()
+    ):
+        raise ValueError("OUTBOUND_SECRET_BINDINGS must map integration types to variable names and HTTPS origins")
+    return bindings
+
+
 @dataclass
 class Settings:
     database_url: str = "sqlite:///./data/changelog-watcher.db"
@@ -38,6 +53,8 @@ class Settings:
     gitlab_token: str | None = None
     gitlab_url: str = "https://gitlab.com"
     http_timeout: float = 20.0
+    outbound_private_origins: tuple[str, ...] = ()
+    outbound_secret_bindings: dict[str, dict[str, str]] = field(default_factory=dict)
     max_release_pages: int = 3
     refresh_interval_minutes: int = 360
     refresh_on_startup: bool = True
@@ -84,6 +101,8 @@ class Settings:
             gitlab_token=e("GITLAB_TOKEN") or None,
             gitlab_url=e("GITLAB_URL", cls.gitlab_url).rstrip("/"),
             http_timeout=float(e("HTTP_TIMEOUT") or cls.http_timeout),
+            outbound_private_origins=_list(e("OUTBOUND_PRIVATE_ORIGINS")),
+            outbound_secret_bindings=_secret_bindings(e("OUTBOUND_SECRET_BINDINGS") or ""),
             max_release_pages=int(e("MAX_RELEASE_PAGES") or cls.max_release_pages),
             refresh_interval_minutes=int(e("REFRESH_INTERVAL_MINUTES") or cls.refresh_interval_minutes),
             refresh_on_startup=_bool(e("REFRESH_ON_STARTUP"), cls.refresh_on_startup),
@@ -123,7 +142,7 @@ def get_settings() -> Settings:
     return Settings.from_env()
 
 
-_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-[^}]*)?\}")
 
 
 # The app's own credentials: a placeholder must never resolve to them, or anyone able to edit
@@ -142,20 +161,22 @@ _APP_SECRETS = frozenset(
 )
 
 
-def expand_env(value: str | None) -> str | None:
-    """Resolve a ``${VAR}`` / ``${VAR:-default}`` placeholder from the environment.
+def expand_env(value: str | None, integration: str, destination: str | None = None) -> str | None:
+    """Resolve a whole-field secret reference only for its approved integration and HTTPS origin."""
+    from .safehttp import origin
 
-    Secrets (Prometheus tokens, webhook URLs) can therefore be stored as a placeholder and
-    injected from a Kubernetes Secret. Only a value that is *entirely* a placeholder is
-    expanded: composing one into a URL (``https://attacker/?t=${X}``) would leak it.
-    """
     m = _PLACEHOLDER.fullmatch((value or "").strip())
     if not m:
         return value
-    if m.group(1) in _APP_SECRETS:
-        log.warning("placeholder ${%s} not allowed (the application's own credential)", m.group(1))
-        return ""
-    return os.environ.get(m.group(1), m.group(2) or "")
+    name = m.group(1)
+    approved = get_settings().outbound_secret_bindings.get(integration, {}).get(name)
+    expected = origin(approved) if approved else None
+    secret = os.environ.get(name, "")
+    actual = origin(destination if destination is not None else secret)
+    if name not in _APP_SECRETS and expected and expected[0] == "https" and actual == expected:
+        return secret
+    log.warning("outbound secret reference ${%s} has no matching binding for %s", name, integration)
+    return ""
 
 
 SECRET_MASK = "********"

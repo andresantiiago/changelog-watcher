@@ -177,7 +177,7 @@ async def send_webhook(webhook: Webhook, data: dict, markdown: str, client: http
     data = filter_data(data, webhook.environment_ids)
     if webhook.only_outdated and not data.get("eol") and not any(o["status"] != "unknown" for o in data["outdated"]):
         return {"webhook": webhook.name, "ok": True, "skipped": True, "detail": _("nothing outdated")}
-    url = expand_env(webhook.url)
+    url = expand_env(webhook.url, "webhook")
     if not url:
         return {"webhook": webhook.name, "ok": False, "detail": _("empty URL")}
     from .report import render_markdown
@@ -188,14 +188,17 @@ async def send_webhook(webhook: Webhook, data: dict, markdown: str, client: http
 
 
 async def post_payloads(name: str, url: str, payloads: list[dict], client: httpx.AsyncClient) -> dict:
+    target = safehttp.origin(url)
+    if target is None or target[0] != "https":
+        return {"webhook": name, "ok": False, "detail": _("webhook URL must use HTTPS")}
     try:
         for payload in payloads:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(url, json=payload, follow_redirects=False)
             if resp.status_code >= 300:
                 return {"webhook": name, "ok": False, "detail": f"HTTP {resp.status_code}"}  # no body: SSRF read
         return {"webhook": name, "ok": True, "detail": _("{n} message(s) sent", n=len(payloads))}
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL is not an HTTPError
-        return {"webhook": name, "ok": False, "detail": str(exc)}
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:  # exceptions can contain the secret URL
+        return {"webhook": name, "ok": False, "detail": _("webhook request failed: {error}", error=type(exc).__name__)}
 
 
 def record_status(webhook: Webhook, result: dict, suffix: str = "") -> None:
