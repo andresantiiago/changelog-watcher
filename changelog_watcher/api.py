@@ -47,7 +47,7 @@ from .models import (
     utcnow,
 )
 from .refresh import STATE, run_refresh
-from .report import create_report
+from .report import create_report, render_markdown
 from .scheduler import effective_schedule, next_runs, reschedule
 from .schemas import (
     DETECTION_MODES,
@@ -63,7 +63,7 @@ from .schemas import (
 from .sources import SOURCE_TYPES, SourceError
 from .suggest import suggest_sources
 from .versioning import STATUS_OUTDATED
-from .webhooks import WEBHOOK_KINDS, deliver_report, record_status, send_webhook
+from .webhooks import WEBHOOK_KINDS, deliver_report, filter_data, record_status, send_webhook
 
 router = APIRouter(prefix="/api")
 _background: set[asyncio.Task] = set()
@@ -458,6 +458,7 @@ def refresh_status():
 
 # ---------------------------------------------------------------- reports
 def _report_summary(r: Report) -> dict:
+    data = filter_data(r.data)
     return {
         "id": r.id,
         "created_at": _iso(r.created_at),
@@ -465,8 +466,8 @@ def _report_summary(r: Report) -> dict:
         "period_start": r.period_start.isoformat(),
         "period_end": r.period_end.isoformat(),
         "delivery": r.delivery,
-        "new_releases": len(r.data.get("new_releases", [])),
-        "outdated": sum(1 for o in r.data.get("outdated", []) if o["status"] != "unknown"),
+        "new_releases": len(data.get("new_releases", [])),
+        "outdated": sum(1 for o in data.get("outdated", []) if o["status"] != "unknown"),
     }
 
 
@@ -478,14 +479,16 @@ def list_reports(limit: int = 50, db: Session = Depends(get_db)):
 @router.get("/reports/{report_id}")
 def get_report(report_id: int, db: Session = Depends(get_db)):
     r = _get(db, Report, report_id)
-    return {**_report_summary(r), "markdown": r.markdown, "data": r.data}
+    data = filter_data(r.data)
+    return {**_report_summary(r), "markdown": r.markdown if data is r.data else render_markdown(data), "data": data}
 
 
 @router.get("/reports/{report_id}/markdown")
 def get_report_markdown(report_id: int, db: Session = Depends(get_db)):
     r = _get(db, Report, report_id)
+    data = filter_data(r.data)
     return Response(
-        r.markdown,
+        r.markdown if data is r.data else render_markdown(data),
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="relatorio-{r.id}.md"'},
     )

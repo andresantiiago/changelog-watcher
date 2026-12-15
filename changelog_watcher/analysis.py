@@ -437,25 +437,36 @@ def release_dict(rel: Release, version: Version | None = None) -> dict:
     }
 
 
-def recent_releases(session: Session, days: int = 7, now: datetime | None = None) -> list[dict]:
+def recent_releases(
+    session: Session, days: int = 7, now: datetime | None = None, environment_ids: set[int] | None = None
+) -> list[dict]:
     now = now or datetime.now(UTC)
     since = now - timedelta(days=days)
     out = []
     for project in load_projects(session):
+        deployed = {
+            d.environment.name: d.current_version
+            for d in project.deployments
+            if environment_ids is None or d.environment_id in environment_ids
+        }
+        if environment_ids is not None and not deployed:
+            continue
+        currents = [pv(project, value) for value in deployed.values()]
         versions = project_versions(project)
-        deployed = {d.environment.name: d.current_version for d in project.deployments}
         for v, entry in versions.items():
             if entry.published_at and entry.published_at >= since:
                 item = release_dict(entry.release, v)
                 item["project"] = project.name
                 item["deployed"] = deployed
-                item["level"] = _release_level(v, [pv(project, x) for x in deployed.values() if x])
+                item["level"] = release_level(v, currents)
+                if environment_ids is not None:
+                    item["version_scheme"] = project.version_scheme
                 out.append(item)
     out.sort(key=lambda r: r["published_at"] or "", reverse=True)
     return out
 
 
-def _release_level(v: Version, currents: list[Version | None]) -> str:
+def release_level(v: Version, currents: list[Version | None]) -> str:
     """How a new release relates to what's deployed (worst case across envs)."""
     currents = [c for c in currents if c]
     if not currents:

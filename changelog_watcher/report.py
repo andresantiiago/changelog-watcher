@@ -39,7 +39,7 @@ def build_report_data(
     environments = [e for e in load_environments(session) if not environment_ids or e.id in environment_ids]
     statuses = compute_statuses(session, [e.id for e in environments], now=now)
     summaries = summaries_by_environment(statuses, environments)
-    releases = recent_releases(session, days=days, now=now)
+    releases = recent_releases(session, days=days, now=now, environment_ids={e.id for e in environments})
     outdated = sorted(
         (s.to_dict() for s in statuses if s.status not in ("up_to_date", "tolerated")),
         key=lambda s: (s["environment"], -s["level"], -s["outdated_days"], s["project"]),
