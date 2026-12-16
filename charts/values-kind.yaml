@@ -19,6 +19,8 @@ config:
   publicUrl: http://changelog-watcher.localhost:8000
   refreshOnStartup: true
   seedOverwrite: true          # the YAML is the source of truth on every start
+  outboundPrivateOrigins:
+    - http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090
 
 # Exposed through Traefik (the cluster's "traefik" IngressClass). Browsers resolve *.localhost
 # to 127.0.0.1, so the Traefik port-forward above is enough (kind does not publish port 80 on the host).

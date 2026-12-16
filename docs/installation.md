@@ -4,6 +4,13 @@
 
 [← Documentation](README.md)
 
+## Upgrading to v1.3.1
+
+**Breaking change for outbound integrations.** Before upgrading, allowlist any private origins
+your installation uses and bind each secret reference to its HTTPS origin. Webhooks and
+authenticated Prometheus endpoints require HTTPS. Authenticated Prometheus connections also
+verify the server certificate. [Outbound configuration](configuration.md#outbound-integrations)
+
 ## Locally
 
 Requires Python 3.15+.
@@ -50,6 +57,12 @@ config:
   publicUrl: https://changelog-watcher.example.com
   reportCron: "0 9 * * mon"
   timezone: America/Sao_Paulo
+  outboundPrivateOrigins: [http://prometheus-dev.monitoring:9090]
+  outboundSecretBindings:
+    prometheus:
+      PROM_PROD_TOKEN: https://thanos.example.com
+    webhook:
+      SLACK_WEBHOOK_URL: https://hooks.slack.com
 
 ingress:
   enabled: true

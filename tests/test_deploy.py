@@ -59,6 +59,31 @@ def test_frontend_csp_allows_the_inline_scripts():
 
 
 @pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
+def test_kind_allows_its_seeded_prometheus_origin():
+    values = ROOT / "charts/values-kind.yaml"
+    seed_environment = yaml.safe_load(values.read_text())["seed"]["environments"][0]
+    rendered = subprocess.run(
+        [
+            "helm",
+            "template",
+            "test",
+            str(ROOT / "charts/changelog-watcher"),
+            "-f",
+            str(values),
+            "--show-only",
+            "templates/workload.yaml",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    workload = yaml.safe_load(rendered.stdout)
+    backend = workload["spec"]["template"]["spec"]["containers"][0]
+    origins = next(var["value"] for var in backend["env"] if var["name"] == "OUTBOUND_PRIVATE_ORIGINS").split(",")
+    assert seed_environment["prometheus_url"] in origins
+
+
+@pytest.mark.skipif(not shutil.which("helm"), reason="helm is not installed")
 def test_helm_frontend_version_and_routes(tmp_path):
     chart = tmp_path / "chart"
     shutil.copytree(ROOT / "charts/changelog-watcher", chart)

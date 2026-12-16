@@ -32,7 +32,7 @@ from .analysis import (
     version_matrix,
 )
 from .config import SECRET_MASK, get_settings, mask_secret
-from .db import get_db
+from .db import get_db, session_scope
 from .i18n import _
 from .models import (
     SNAPSHOT_FIELDS,
@@ -492,19 +492,21 @@ def get_report_markdown(report_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/reports", status_code=201)
-async def generate_report(body: ReportRequest | None = None, db: Session = Depends(get_db)):
+async def generate_report(body: ReportRequest | None = None):
     body = body or ReportRequest()
-    report = create_report(db, trigger="manual", days=body.days, environment_ids=body.environment_ids)
+    with session_scope() as db:
+        report = create_report(db, trigger="manual", days=body.days, environment_ids=body.environment_ids)
+        summary = _report_summary(report)
     if body.send:
-        await deliver_report(db, report, _hooks(db, body.webhook_ids))
-    db.flush()
-    return {**_report_summary(report), "markdown": report.markdown, "data": report.data}
+        summary["delivery"] = await deliver_report(report, body.webhook_ids)
+    return {**summary, "markdown": report.markdown, "data": report.data}
 
 
 @router.post("/reports/{report_id}/send")
-async def send_report(report_id: int, webhook_ids: list[int] | None = None, db: Session = Depends(get_db)):
-    report = _get(db, Report, report_id)
-    results = await deliver_report(db, report, _hooks(db, webhook_ids))
+async def send_report(report_id: int, webhook_ids: list[int] | None = None):
+    with session_scope() as db:
+        report = _get(db, Report, report_id)
+    results = await deliver_report(report, webhook_ids)
     return {"delivery": results}
 
 
@@ -512,13 +514,6 @@ async def send_report(report_id: int, webhook_ids: list[int] | None = None, db: 
 def delete_report(report_id: int, db: Session = Depends(get_db)):
     db.delete(_get(db, Report, report_id))
     return Response(status_code=204)
-
-
-def _hooks(db: Session, ids: list[int] | None) -> list[Webhook]:
-    stmt = select(Webhook).where(Webhook.enabled.is_(True))
-    if ids:
-        stmt = stmt.where(Webhook.id.in_(ids))
-    return list(db.scalars(stmt))
 
 
 # --------------------------------------------------------------- webhooks
