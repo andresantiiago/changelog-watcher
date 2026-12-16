@@ -10,11 +10,13 @@ import httpx
 from sqlalchemy import select
 
 from . import safehttp
+from .analysis import release_level
 from .config import expand_env, get_settings
 from .db import session_scope
 from .i18n import _
 from .models import Report, Webhook, utcnow
-from .report import EOL_ICON, STATUS_ICON, _pct, eol_when
+from .report import EOL_ICON, STATUS_ICON, _pct, eol_when, render_markdown
+from .versioning import STATUS_UNKNOWN, parse_version
 
 log = logging.getLogger(__name__)
 
@@ -27,25 +29,43 @@ WEBHOOK_KINDS = {
 }
 
 
-def filter_data(data: dict, environment_ids: list[int] | None) -> dict:
-    if not environment_ids:
-        return data
-    ids = set(environment_ids)
+def filter_data(data: dict, environment_ids: list[int] | None = None) -> dict:
+    report_ids = {e["id"] for e in data["environments"]}
+    ids = report_ids.intersection(environment_ids) if environment_ids else report_ids
+    narrowed = bool(environment_ids and (not ids or ids != report_ids))
     names = {e["name"] for e in data["environments"] if e["id"] in ids}
+    releases = []
+    for release in data["new_releases"]:
+        original = release["deployed"]
+        deployed = {name: value for name, value in original.items() if name in names}
+        # Keep release-only projects for a full delivery. Old scoped reports can still
+        # contain deployments outside the environments saved with the report.
+        if not deployed and (narrowed or original):
+            continue
+        if deployed != original:
+            scheme = release.get("version_scheme")
+            # Reuse the normalized release version. Old snapshots lack the scheme;
+            # a two-part normalized version identifies major.patch.
+            raw = release.get("version") or ""
+            two_part = scheme == "major_patch" if scheme else raw.partition("-")[0].count(".") == 1
+            version = parse_version(raw, two_part=two_part)
+            currents = [parse_version(value, two_part=two_part) for value in deployed.values()]
+            level = release_level(version, currents) if version else STATUS_UNKNOWN
+            release = {**release, "deployed": deployed, "level": level}
+        releases.append(release)
+    if not narrowed and releases == data["new_releases"]:
+        return data
     out = dict(data)
     out["environments"] = [e for e in data["environments"] if e["id"] in ids]
     out["summaries"] = [s for s in data["summaries"] if s["environment_id"] in ids]
     out["outdated"] = [o for o in data["outdated"] if o["environment_id"] in ids]
-    out["new_releases"] = [
-        {**r, "deployed": {k: v for k, v in r["deployed"].items() if k in names}} for r in data["new_releases"]
-    ]
-    out["drift"] = [
-        {**row, "environments": {k: v for k, v in row["environments"].items() if int(k) in ids}}
-        for row in data["drift"]
-    ]
-    out["drift"] = [
-        r for r in out["drift"] if len({v["version"] for v in r["environments"].values() if v["version"]}) > 1
-    ]
+    out["new_releases"] = releases
+    out["drift"] = []
+    for row in data["drift"]:
+        environments = {k: v for k, v in row["environments"].items() if int(k) in ids}
+        distinct = len({v["version"] for v in environments.values() if v["version"]})
+        if distinct > 1:
+            out["drift"].append({**row, "environments": environments, "distinct_versions": distinct})
     out["drift_pairs"] = [p for p in data["drift_pairs"] if p["source"] in names and p["target"] in names]
     out["eol"] = [o for o in data.get("eol") or [] if o["environment_id"] in ids]
     return out
@@ -176,16 +196,15 @@ def chat_payloads(kind: str, lines: list[str]) -> list[dict]:
 
 
 async def send_webhook(webhook: Webhook, data: dict, markdown: str, client: httpx.AsyncClient) -> dict:
-    data = filter_data(data, webhook.environment_ids)
+    scoped = filter_data(data, webhook.environment_ids)
+    if scoped is not data:
+        markdown = render_markdown(scoped)
+    data = scoped
     if webhook.only_outdated and not data.get("eol") and not any(o["status"] != "unknown" for o in data["outdated"]):
         return {"webhook": webhook.name, "ok": True, "skipped": True, "detail": _("nothing outdated")}
     url = webhook.url
     if not url:
         return {"webhook": webhook.name, "ok": False, "detail": _("empty URL")}
-    from .report import render_markdown
-
-    if webhook.environment_ids:
-        markdown = render_markdown(data)
     return await post_payloads(webhook.name, url, build_payloads(webhook.kind, data, markdown), client)
 
 
