@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> None:
                 report = create_report(s, days=args.days)
             print(report.markdown)
             if args.send:
-                print(json.dumps(await deliver_report(report.id), indent=2, ensure_ascii=False))
+                print(json.dumps(await deliver_report(report), indent=2, ensure_ascii=False))
 
         asyncio.run(run())
 

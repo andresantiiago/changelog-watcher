@@ -498,15 +498,15 @@ async def generate_report(body: ReportRequest | None = None):
         report = create_report(db, trigger="manual", days=body.days, environment_ids=body.environment_ids)
         summary = _report_summary(report)
     if body.send:
-        summary["delivery"] = await deliver_report(report.id, body.webhook_ids)
+        summary["delivery"] = await deliver_report(report, body.webhook_ids)
     return {**summary, "markdown": report.markdown, "data": report.data}
 
 
 @router.post("/reports/{report_id}/send")
 async def send_report(report_id: int, webhook_ids: list[int] | None = None):
     with session_scope() as db:
-        _get(db, Report, report_id)
-    results = await deliver_report(report_id, webhook_ids)
+        report = _get(db, Report, report_id)
+    results = await deliver_report(report, webhook_ids)
     return {"delivery": results}
 
 

@@ -25,7 +25,7 @@ async def scheduled_report() -> None:
     with session_scope() as s:
         report = create_report(s, trigger="schedule")
     if settings.report_send_enabled:
-        await deliver_report(report.id)
+        await deliver_report(report)
 
 
 def effective_schedule() -> dict:
