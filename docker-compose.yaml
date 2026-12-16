@@ -12,6 +12,7 @@ services:
       CONFIG_FILE: /config/config.yaml
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      OUTBOUND_SECRET_BINDINGS: '{"webhook":{"SLACK_WEBHOOK_URL":"https://hooks.slack.com"}}'
     volumes:
       - ./config.example.yaml:/config/config.yaml:ro
       - data:/data

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import logging
+import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
-log = logging.getLogger(__name__)
+import httpx
 
 
 def _bool(value: str | None, default: bool = False) -> bool:
@@ -28,6 +28,34 @@ def _list(value: str | None) -> tuple[str, ...]:
     return tuple(x.strip() for x in (value or "").split(",") if x.strip())
 
 
+def _secret_bindings(value: str) -> dict[str, dict[str, str]]:
+    from .safehttp import origin
+
+    if not value:
+        return {}
+    try:
+        bindings = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"OUTBOUND_SECRET_BINDINGS is invalid JSON at line {exc.lineno}, column {exc.colno}") from None
+    if not isinstance(bindings, dict):
+        raise ValueError("OUTBOUND_SECRET_BINDINGS must be a JSON object keyed by integration type")
+    for kind, entries in bindings.items():
+        if kind not in {"prometheus", "prometheus_url", "webhook"} or not isinstance(entries, dict):
+            raise ValueError("OUTBOUND_SECRET_BINDINGS must map integration types to objects")
+        for name, value in entries.items():
+            if not _ENV_NAME.fullmatch(name):
+                raise ValueError("OUTBOUND_SECRET_BINDINGS keys must be valid environment variable names")
+            target = origin(value) if isinstance(value, str) else None
+            if target and target[0] == "https" and 0 < target[2] <= 65535:
+                url = httpx.URL(value)
+                if url.raw_path in (b"", b"/") and not url.fragment:
+                    continue
+            raise ValueError(
+                f"OUTBOUND_SECRET_BINDINGS requires an HTTPS origin without a path, query or fragment for {name}"
+            )
+    return bindings
+
+
 @dataclass
 class Settings:
     database_url: str = "sqlite:///./data/changelog-watcher.db"
@@ -38,6 +66,8 @@ class Settings:
     gitlab_token: str | None = None
     gitlab_url: str = "https://gitlab.com"
     http_timeout: float = 20.0
+    outbound_private_origins: tuple[str, ...] = ()
+    outbound_secret_bindings: dict[str, dict[str, str]] = field(default_factory=dict)
     max_release_pages: int = 3
     refresh_interval_minutes: int = 360
     refresh_on_startup: bool = True
@@ -84,6 +114,8 @@ class Settings:
             gitlab_token=e("GITLAB_TOKEN") or None,
             gitlab_url=e("GITLAB_URL", cls.gitlab_url).rstrip("/"),
             http_timeout=float(e("HTTP_TIMEOUT") or cls.http_timeout),
+            outbound_private_origins=_list(e("OUTBOUND_PRIVATE_ORIGINS")),
+            outbound_secret_bindings=_secret_bindings(e("OUTBOUND_SECRET_BINDINGS") or ""),
             max_release_pages=int(e("MAX_RELEASE_PAGES") or cls.max_release_pages),
             refresh_interval_minutes=int(e("REFRESH_INTERVAL_MINUTES") or cls.refresh_interval_minutes),
             refresh_on_startup=_bool(e("REFRESH_ON_STARTUP"), cls.refresh_on_startup),
@@ -123,7 +155,8 @@ def get_settings() -> Settings:
     return Settings.from_env()
 
 
-_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_PLACEHOLDER = re.compile(rf"\$\{{({_ENV_NAME.pattern})(?::-([^}}]*))?\}}")
 
 
 # The app's own credentials: a placeholder must never resolve to them, or anyone able to edit
@@ -142,25 +175,35 @@ _APP_SECRETS = frozenset(
 )
 
 
-def expand_env(value: str | None) -> str | None:
-    """Resolve a ``${VAR}`` / ``${VAR:-default}`` placeholder from the environment.
+class UnapprovedOutboundSecret(ValueError):
+    pass
 
-    Secrets (Prometheus tokens, webhook URLs) can therefore be stored as a placeholder and
-    injected from a Kubernetes Secret. Only a value that is *entirely* a placeholder is
-    expanded: composing one into a URL (``https://attacker/?t=${X}``) would leak it.
-    """
+
+def expand_env(value: str | None, integration: str, destination: str | None = None) -> str | None:
+    """Resolve a whole-field secret reference only for its approved integration and HTTPS origin."""
+    from .safehttp import origin
+
     m = _PLACEHOLDER.fullmatch((value or "").strip())
     if not m:
         return value
-    if m.group(1) in _APP_SECRETS:
-        log.warning("placeholder ${%s} not allowed (the application's own credential)", m.group(1))
+    name, fallback = m.groups()
+    approved = get_settings().outbound_secret_bindings.get(integration, {}).get(name)
+    expected = origin(approved) if approved else None
+    if name in _APP_SECRETS or expected is None or expected[0] != "https":
+        raise UnapprovedOutboundSecret(name)
+    secret = os.environ.get(name, fallback or "")
+    if not secret:
         return ""
-    return os.environ.get(m.group(1), m.group(2) or "")
+    actual = origin(destination if destination is not None else secret)
+    if actual != expected:
+        raise UnapprovedOutboundSecret(name)
+    return secret
 
 
 SECRET_MASK = "********"
 
 
 def mask_secret(value: str | None) -> str | None:
-    """Hide secrets in API responses (placeholders are shown as-is)."""
-    return value if not value or _PLACEHOLDER.fullmatch(value.strip()) else SECRET_MASK
+    """Hide secret values and inline defaults in API responses."""
+    reference = _PLACEHOLDER.fullmatch((value or "").strip())
+    return value if not value or (reference and reference.group(2) is None) else SECRET_MASK

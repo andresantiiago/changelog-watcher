@@ -5,6 +5,7 @@ from urllib.parse import quote
 import httpx
 
 from ..i18n import _
+from ..safehttp import origin
 from .base import ReleaseData, SourceError, paged, parse_datetime
 
 
@@ -24,7 +25,9 @@ def _path(project) -> str:
 
 def _headers(settings, base: str) -> dict:
     """Token only for the configured GitLab (GITLAB_URL), never a project's ``source_url``."""
-    return {"PRIVATE-TOKEN": settings.gitlab_token} if settings.gitlab_token and base == settings.gitlab_url else {}
+    if settings.gitlab_token and base == settings.gitlab_url and (target := origin(base)) and target[0] == "https":
+        return {"PRIVATE-TOKEN": settings.gitlab_token}
+    return {}
 
 
 async def fetch_releases(project, client: httpx.AsyncClient, settings) -> list[ReleaseData]:

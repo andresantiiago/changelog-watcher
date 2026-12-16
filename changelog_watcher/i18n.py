@@ -114,6 +114,8 @@ _PT_BR: dict[str, str] = {
     "enter the chart name (chart_name) for Helm sources": "informe o nome do chart (chart_name) para fontes Helm",
     "chart '{chart}' not found in {url}": "chart '{chart}' não encontrado em {url}",
     "destination not allowed: {host}": "destino não permitido: {host}",
+    "no approved outbound secret for this integration": "sem segredo de saída aprovado para esta integração",
+    "outbound secret is empty": "o segredo de saída está vazio",
     # source suggestions
     "image label org.opencontainers.image.source": "label org.opencontainers.image.source da imagem",
     "label of the equivalent public image {ref}": "label da imagem pública equivalente {ref}",
@@ -225,6 +227,8 @@ _PT_BR: dict[str, str] = {
     "**Differences between environments ({n})**": "**Diferenças entre ambientes ({n})**",
     "nothing outdated": "nada desatualizado",
     "empty URL": "URL vazia",
+    "webhook URL must use HTTPS": "a URL do webhook deve usar HTTPS",
+    "webhook request failed: {error}": "falha na requisição do webhook: {error}",
     "{n} message(s) sent": "{n} mensagem(ns) enviada(s)",
     "ERROR": "ERRO",
     # auth
