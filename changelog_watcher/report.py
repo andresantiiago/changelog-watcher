@@ -36,10 +36,15 @@ def build_report_data(
     days = days or settings.report_days
     now = now or datetime.now(UTC)
     start = now - timedelta(days=days)
-    environments = [e for e in load_environments(session) if not environment_ids or e.id in environment_ids]
-    statuses = compute_statuses(session, [e.id for e in environments], now=now)
+    all_environments = load_environments(session)
+    environments = [e for e in all_environments if not environment_ids or e.id in environment_ids]
+    ids = {e.id for e in environments}
+    partial_scope = bool(environment_ids and (not ids or len(environments) < len(all_environments)))
+    statuses = compute_statuses(session, list(ids), now=now)
     summaries = summaries_by_environment(statuses, environments)
-    releases = recent_releases(session, days=days, now=now)
+    releases = recent_releases(
+        session, days=days, now=now, environment_ids=ids if partial_scope else None, include_version_scheme=True
+    )
     outdated = sorted(
         (s.to_dict() for s in statuses if s.status not in ("up_to_date", "tolerated")),
         key=lambda s: (s["environment"], -s["level"], -s["outdated_days"], s["project"]),

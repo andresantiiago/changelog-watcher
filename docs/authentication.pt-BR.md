@@ -63,8 +63,9 @@ cluster (IP privado) fica bloqueado.
 
 ## Criando os tokens
 
-Todos são opcionais, mas recomendados. Nunca commite o valor: passe por variável de
-ambiente (ou Secret do Kubernetes) e, nos campos da UI/seed, referencie com `${NOME}`.
+Forneça os tokens por variáveis de ambiente ou por um Secret do Kubernetes. Para usar
+`${NOME}` como token do Prometheus na interface ou no seed, vincule a variável à origem
+HTTPS do Prometheus. [Configuração das integrações](configuration.pt-BR.md#integrações-de-saída)
 
 **`GITHUB_TOKEN`** — evita o limite de 60 requisições/hora da API e permite ler repositórios privados.
 

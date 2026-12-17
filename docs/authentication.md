@@ -63,8 +63,9 @@ in-cluster Dex (private IP) is blocked.
 
 ## Creating the tokens
 
-All of them are optional, but recommended. Never commit the value: pass it as an environment
-variable (or Kubernetes Secret) and, in the UI/seed fields, reference it as `${NAME}`.
+Supply token values through environment variables or a Kubernetes Secret. For a Prometheus token
+used as `${NAME}` in the UI or seed, bind that variable to the Prometheus HTTPS origin.
+[Outbound configuration](configuration.md#outbound-integrations)
 
 **`GITHUB_TOKEN`** — avoids the API limit of 60 requests/hour and allows reading private
 repositories.

@@ -3,8 +3,8 @@
 # By default it only creates what does not exist (the UI then owns the data);
 # with SEED_OVERWRITE=true the file overwrites the fields it declares.
 #
-# Values like ${VARIABLE} are read from the environment at use time,
-# so tokens and webhook URLs can come from a Kubernetes Secret.
+# Register ${VARIABLE} references in OUTBOUND_SECRET_BINDINGS and private
+# destinations in OUTBOUND_PRIVATE_ORIGINS. See docs/configuration.md.
 
 environments:
   - name: development

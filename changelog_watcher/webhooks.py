@@ -7,12 +7,16 @@ import re
 from datetime import UTC, datetime
 
 import httpx
+from sqlalchemy import select
 
 from . import safehttp
+from .analysis import release_level
 from .config import expand_env, get_settings
+from .db import session_scope
 from .i18n import _
 from .models import Report, Webhook, utcnow
-from .report import EOL_ICON, STATUS_ICON, _pct, eol_when
+from .report import EOL_ICON, STATUS_ICON, _pct, eol_when, render_markdown
+from .versioning import STATUS_UNKNOWN, parse_version
 
 log = logging.getLogger(__name__)
 
@@ -25,25 +29,43 @@ WEBHOOK_KINDS = {
 }
 
 
-def filter_data(data: dict, environment_ids: list[int] | None) -> dict:
-    if not environment_ids:
-        return data
-    ids = set(environment_ids)
+def filter_data(data: dict, environment_ids: list[int] | None = None) -> dict:
+    report_ids = {e["id"] for e in data["environments"]}
+    ids = report_ids.intersection(environment_ids) if environment_ids else report_ids
+    narrowed = bool(environment_ids and (not ids or ids != report_ids))
     names = {e["name"] for e in data["environments"] if e["id"] in ids}
+    releases = []
+    for release in data["new_releases"]:
+        original = release["deployed"]
+        deployed = {name: value for name, value in original.items() if name in names}
+        # Keep release-only projects for a full delivery. Old scoped reports can still
+        # contain deployments outside the environments saved with the report.
+        if not deployed and (narrowed or original):
+            continue
+        if deployed != original:
+            scheme = release.get("version_scheme")
+            # Reuse the normalized release version. Old snapshots lack the scheme;
+            # a two-part normalized version identifies major.patch.
+            raw = release.get("version") or ""
+            two_part = scheme == "major_patch" if scheme else raw.partition("-")[0].count(".") == 1
+            version = parse_version(raw, two_part=two_part)
+            currents = [parse_version(value, two_part=two_part) for value in deployed.values()]
+            level = release_level(version, currents) if version else STATUS_UNKNOWN
+            release = {**release, "deployed": deployed, "level": level}
+        releases.append(release)
+    if not narrowed and releases == data["new_releases"]:
+        return data
     out = dict(data)
     out["environments"] = [e for e in data["environments"] if e["id"] in ids]
     out["summaries"] = [s for s in data["summaries"] if s["environment_id"] in ids]
     out["outdated"] = [o for o in data["outdated"] if o["environment_id"] in ids]
-    out["new_releases"] = [
-        {**r, "deployed": {k: v for k, v in r["deployed"].items() if k in names}} for r in data["new_releases"]
-    ]
-    out["drift"] = [
-        {**row, "environments": {k: v for k, v in row["environments"].items() if int(k) in ids}}
-        for row in data["drift"]
-    ]
-    out["drift"] = [
-        r for r in out["drift"] if len({v["version"] for v in r["environments"].values() if v["version"]}) > 1
-    ]
+    out["new_releases"] = releases
+    out["drift"] = []
+    for row in data["drift"]:
+        environments = {k: v for k, v in row["environments"].items() if int(k) in ids}
+        distinct = len({v["version"] for v in environments.values() if v["version"]})
+        if distinct > 1:
+            out["drift"].append({**row, "environments": environments, "distinct_versions": distinct})
     out["drift_pairs"] = [p for p in data["drift_pairs"] if p["source"] in names and p["target"] in names]
     out["eol"] = [o for o in data.get("eol") or [] if o["environment_id"] in ids]
     return out
@@ -174,28 +196,38 @@ def chat_payloads(kind: str, lines: list[str]) -> list[dict]:
 
 
 async def send_webhook(webhook: Webhook, data: dict, markdown: str, client: httpx.AsyncClient) -> dict:
-    data = filter_data(data, webhook.environment_ids)
+    scoped = filter_data(data, webhook.environment_ids)
+    if scoped is not data:
+        markdown = render_markdown(scoped)
+    data = scoped
     if webhook.only_outdated and not data.get("eol") and not any(o["status"] != "unknown" for o in data["outdated"]):
         return {"webhook": webhook.name, "ok": True, "skipped": True, "detail": _("nothing outdated")}
-    url = expand_env(webhook.url)
+    url = webhook.url
     if not url:
         return {"webhook": webhook.name, "ok": False, "detail": _("empty URL")}
-    from .report import render_markdown
-
-    if webhook.environment_ids:
-        markdown = render_markdown(data)
     return await post_payloads(webhook.name, url, build_payloads(webhook.kind, data, markdown), client)
 
 
 async def post_payloads(name: str, url: str, payloads: list[dict], client: httpx.AsyncClient) -> dict:
+    from .config import UnapprovedOutboundSecret
+
+    try:
+        destination = expand_env(url, "webhook")
+    except UnapprovedOutboundSecret:
+        return {"webhook": name, "ok": False, "detail": _("no approved outbound secret for this integration")}
+    if not destination:
+        return {"webhook": name, "ok": False, "detail": _("empty URL")}
+    target = safehttp.origin(destination)
+    if target is None or target[0] != "https":
+        return {"webhook": name, "ok": False, "detail": _("webhook URL must use HTTPS")}
     try:
         for payload in payloads:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(destination, json=payload, follow_redirects=False)
             if resp.status_code >= 300:
                 return {"webhook": name, "ok": False, "detail": f"HTTP {resp.status_code}"}  # no body: SSRF read
         return {"webhook": name, "ok": True, "detail": _("{n} message(s) sent", n=len(payloads))}
-    except (httpx.HTTPError, httpx.InvalidURL) as exc:  # InvalidURL is not an HTTPError
-        return {"webhook": name, "ok": False, "detail": str(exc)}
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:  # exceptions can contain the secret URL
+        return {"webhook": name, "ok": False, "detail": _("webhook request failed: {error}", error=type(exc).__name__)}
 
 
 def record_status(webhook: Webhook, result: dict, suffix: str = "") -> None:
@@ -203,17 +235,34 @@ def record_status(webhook: Webhook, result: dict, suffix: str = "") -> None:
     webhook.last_status = ("OK" if result["ok"] else _("ERROR")) + f": {result.get('detail', '')}{suffix}"
 
 
-async def deliver_report(session, report: Report, webhooks: list[Webhook]) -> list[dict]:
+async def deliver_report(report: Report, webhook_ids: list[int] | None = None) -> list[dict]:
+    with session_scope() as session:
+        stmt = select(Webhook).where(Webhook.enabled.is_(True))
+        if webhook_ids:
+            stmt = stmt.where(Webhook.id.in_(webhook_ids))
+        webhooks = list(session.scalars(stmt))
+
     results = []
     async with safehttp.client(timeout=get_settings().http_timeout) as client:
         for wh in webhooks:
-            if not wh.enabled:
-                continue
             result = await send_webhook(wh, report.data, report.markdown, client)
-            result["sent_at"] = datetime.now(UTC).isoformat()
-            record_status(wh, result)
+            sent_at = datetime.now(UTC)
+            result["sent_at"] = sent_at.isoformat()
+            with session_scope() as session:
+                # Serialize read-modify-write across the server and CLI, after the network call.
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                # SQLite can reuse an ID when a row is deleted during delivery.
+                stored_report = session.scalar(
+                    select(Report).where(Report.id == report.id, Report.created_at == report.created_at)
+                )
+                if stored_report is not None:
+                    stored_report.delivery = [*(stored_report.delivery or []), result]
+                stored_hook = session.scalar(
+                    select(Webhook).where(Webhook.id == wh.id, Webhook.created_at == wh.created_at)
+                )
+                if stored_hook is not None:
+                    record_status(stored_hook, result)
             results.append(result)
             if not result["ok"]:
                 log.warning("webhook %s failed: %s", wh.name, result.get("detail"))
-    report.delivery = list(report.delivery or []) + results
     return results

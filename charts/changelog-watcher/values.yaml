@@ -163,6 +163,15 @@ config:
     bugfixes: 3   # bugfix versions behind
   # If true, the seed file (below) overwrites changes made in the UI.
   seedOverwrite: false
+  # Exact origins allowed to resolve to private addresses.
+  outboundPrivateOrigins: []
+  #  - http://prometheus-dev.monitoring:9090
+  # Bind secret references to their integration and HTTPS origin.
+  outboundSecretBindings: {}
+  #  prometheus:
+  #    PROM_PROD_TOKEN: https://thanos.example.com
+  #  webhook:
+  #    SLACK_WEBHOOK_URL: https://hooks.slack.com
   # Extra (non-secret) variables.
   extraEnv: {}
 
@@ -183,7 +192,7 @@ persistence:
   existingClaim: ""       # use an existing PVC instead of creating one
 
 # Secrets exposed as environment variables. They can be referenced in the
-# seed/UI as ${NAME}, e.g. prometheus_token: ${PROM_PROD_TOKEN}
+# seed/UI as ${NAME} when registered in config.outboundSecretBindings.
 secrets:
   create: true
   # Use an existing Secret instead of creating one.
@@ -232,11 +241,11 @@ auth:
 seed:
   environments: []
   #  - name: development
-  #    prometheus_url: http://prometheus-dev.monitoring:9090
+  #    prometheus_url: http://prometheus-dev.monitoring:9090 # list in config.outboundPrivateOrigins
   #  - name: production
   #    prometheus_url: https://thanos.example.com
   #    prometheus_auth: bearer
-  #    prometheus_token: ${PROM_PROD_TOKEN}
+  #    prometheus_token: ${PROM_PROD_TOKEN} # add the prometheus binding under config
   #    prometheus_extra_selector: cluster="prod"
   projects: []
   #  - name: argo-cd
@@ -253,7 +262,7 @@ seed:
   webhooks: []
   #  - name: slack-platform
   #    kind: slack
-  #    url: ${SLACK_WEBHOOK_URL}
+  #    url: ${SLACK_WEBHOOK_URL} # add the webhook binding under config
   #    alert_major: true            # immediate alerts after each refresh (off by default)
   #    alert_security: true
   #    alert_overdue_days: 90

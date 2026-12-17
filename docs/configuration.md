@@ -9,26 +9,45 @@ Everything can be managed from the interface. The seed YAML file
 only creates what does not exist yet; with `SEED_OVERWRITE=true` it overwrites the fields it
 declares.
 
-Secrets (Prometheus tokens, passwords, webhook URLs) can be stored as `${VARIABLE_NAME}` — the
-value is read from the environment at use time and never stays in the database. Values typed in
-directly are masked in the API responses. Rules:
+### Outbound integrations
 
-- the whole field must be the placeholder (`${SLACK_WEBHOOK_URL}`); a placeholder in the middle
-  of a text (`https://host/${X}`) is not expanded, so it cannot be sent to an arbitrary host;
-- the application's own credentials (`AUTH_*`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `METRICS_TOKEN`,
-  `DATABASE_URL`) are never expanded;
-- when the Prometheus URL of an environment changes, the masked token/password must be entered
-  again.
+Keep secrets in environment variables and use `${VARIABLE_NAME}` as the whole field in the UI or
+seed. The operator must bind each reference to an integration and an HTTPS origin (scheme, host,
+and port). Use `prometheus` for its token, username or password, `prometheus_url` for its URL,
+and `webhook` for webhook URLs. Set each referenced environment variable explicitly.
 
-Requests to configured URLs (sources, Prometheus, webhooks, redirects included) are refused when
-the host resolves to loopback or link-local (cloud metadata, `169.254.169.254`). Private
-networks are still allowed.
+On upgrade, keep your existing `${VARIABLE_NAME}` references and add their bindings to
+`OUTBOUND_SECRET_BINDINGS`. The `${VAR:-default}` form also requires a binding. Put sensitive
+values in environment variables or Kubernetes Secrets and keep inline defaults non-secret.
+In Helm, use the values below.
+
+```yaml
+config:
+  outboundSecretBindings:
+    prometheus:
+      PROM_PROD_TOKEN: https://thanos.example.com
+    webhook:
+      SLACK_WEBHOOK_URL: https://hooks.slack.com
+  outboundPrivateOrigins:
+    - http://prometheus-dev.monitoring:9090
+    - https://thanos.example.com
+```
+
+Add approved private origins to `OUTBOUND_PRIVATE_ORIGINS` using exact origins. The backend resolves
+and validates addresses when establishing each connection, including after redirects. Loopback,
+link-local and other special-purpose addresses are blocked. These clients connect directly even
+when proxy environment variables are set. Webhooks and authenticated Prometheus requests require
+HTTPS, and authenticated Prometheus requests always verify TLS certificates. Provide your internal CA
+with `SSL_CERT_FILE` or `SSL_CERT_DIR` when needed. When changing a Prometheus URL in the UI, re-enter
+any directly stored masked token or password.
 
 | Variable | Default | Description |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///./data/changelog-watcher.db` | SQLite database (the only one supported); `sqlite:///:memory:` = in memory, data lost on restart |
 | `CONFIG_FILE` | — | seed YAML |
 | `SEED_OVERWRITE` | `false` | the seed overwrites changes made in the UI |
+| `OUTBOUND_PRIVATE_ORIGINS` | — | comma-separated HTTP(S) origins allowed to connect to private addresses |
+| `OUTBOUND_SECRET_BINDINGS` | — | JSON object mapping each integration type to its allowed variables and HTTPS origins |
 | `GITHUB_TOKEN` / `GITHUB_API_URL` | — / `https://api.github.com` | token and API (GitHub Enterprise); the token is only sent to that API (and to `raw.githubusercontent.com`), never to an application's `source_url` |
 | `GITLAB_TOKEN` / `GITLAB_URL` | — / `https://gitlab.com` | GitLab token and URL; the token is only sent to that URL |
 | `REFRESH_INTERVAL_MINUTES` | `360` | interval of the automatic refresh (0 disables it); default, editable on the Settings page |

@@ -82,15 +82,19 @@ def test_pick_version_tie_prefers_image_named_by_release():
 
 @respx.mock
 def test_detect_with_bearer(monkeypatch):
+    from changelog_watcher.config import Settings
+
     monkeypatch.setenv("PROM_TOKEN", "s3cr3t")
+    config = Settings(outbound_secret_bindings={"prometheus": {"PROM_TOKEN": "https://prom:9090"}})
+    monkeypatch.setattr("changelog_watcher.config.get_settings", lambda: config)
     env = Environment(
         name="prod",
-        prometheus_url="http://prom:9090",
+        prometheus_url="https://prom:9090",
         prometheus_auth="bearer",
         prometheus_token="${PROM_TOKEN}",
         prometheus_verify_tls=True,
     )
-    route = respx.get("http://prom:9090/api/v1/query").mock(
+    route = respx.get("https://prom:9090/api/v1/query").mock(
         return_value=httpx.Response(
             200,
             json={

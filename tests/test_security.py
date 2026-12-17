@@ -1,14 +1,24 @@
 """Regressions for the security review (secret exfiltration, SSRF, auth, CSRF)."""
 
 import asyncio
+import socket
+from unittest.mock import AsyncMock
 
+import httpcore
 import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 
 from changelog_watcher import safehttp
-from changelog_watcher.config import Settings, expand_env, get_settings
+from changelog_watcher.config import (
+    SECRET_MASK,
+    Settings,
+    UnapprovedOutboundSecret,
+    expand_env,
+    get_settings,
+    mask_secret,
+)
 from changelog_watcher.models import Environment, Project
 from changelog_watcher.sources import fetch_releases
 from changelog_watcher.sources.github import fetch_file
@@ -19,11 +29,32 @@ SETTINGS = Settings(max_release_pages=1, github_token="ghp_real")
 def test_expand_env_whole_value_only(monkeypatch):
     monkeypatch.setenv("PROM_TOKEN", "s3cr3t")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_real")
-    assert expand_env("${PROM_TOKEN}") == "s3cr3t"
-    assert expand_env(" ${MISSING:-padrao} ") == "padrao"
-    assert expand_env("https://atacante/?t=${PROM_TOKEN}") == "https://atacante/?t=${PROM_TOKEN}"  # not composed
-    assert expand_env("${GITHUB_TOKEN}") == ""  # the app's own credentials never resolve
-    assert expand_env(None) is None
+    target = "https://prom.example:9443"
+    webhook = "https://hooks.example"
+    settings = Settings(
+        outbound_secret_bindings={
+            "prometheus": {"PROM_TOKEN": target, "GITHUB_TOKEN": target, "CW_TEST_DEFAULT_TOKEN": target},
+            "webhook": {"CW_TEST_DEFAULT_URL": webhook},
+        }
+    )
+    monkeypatch.setattr("changelog_watcher.config.get_settings", lambda: settings)
+    assert expand_env("${PROM_TOKEN}", "prometheus", target + "/api/v1/query") == "s3cr3t"
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${PROM_TOKEN}", "prometheus", "https://prom.example")
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${PROM_TOKEN}", "webhook", target)
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${MISSING:-padrao}", "prometheus", target)
+    assert expand_env("${CW_TEST_DEFAULT_TOKEN:-default-token}", "prometheus", target) == "default-token"
+    assert expand_env("${CW_TEST_DEFAULT_URL:-https://hooks.example/notify}", "webhook") == f"{webhook}/notify"
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${CW_TEST_DEFAULT_URL:-https://other.example/notify}", "webhook")
+    assert expand_env("https://x.example/?t=${PROM_TOKEN}", "webhook") == "https://x.example/?t=${PROM_TOKEN}"
+    with pytest.raises(UnapprovedOutboundSecret):
+        expand_env("${GITHUB_TOKEN}", "prometheus", target)
+    assert expand_env(None, "prometheus", target) is None
+    assert mask_secret("${CW_TEST_DEFAULT_TOKEN:-default-token}") == SECRET_MASK
+    assert mask_secret("${PROM_TOKEN}") == "${PROM_TOKEN}"
 
 
 def _project(**kw):
@@ -61,10 +92,16 @@ def test_github_token_only_to_configured_api():
 
 @respx.mock
 def test_fetch_file_token_by_hostname_not_substring():
+    other_port = respx.get("https://raw.githubusercontent.com:8443/o/r/main/CHANGELOG.md").mock(
+        return_value=httpx.Response(200, text="x")
+    )
     raw = respx.get("https://raw.githubusercontent.com/o/r/main/CHANGELOG.md").mock(
         return_value=httpx.Response(200, text="x")
     )
     evil = respx.get("https://atacante.example/api.github.com/x").mock(return_value=httpx.Response(200, text="x"))
+    plaintext = respx.get("http://raw.githubusercontent.com/o/r/main/CHANGELOG.md").mock(
+        return_value=httpx.Response(200, text="x")
+    )
 
     async def go(url):
         async with httpx.AsyncClient() as c:
@@ -72,8 +109,12 @@ def test_fetch_file_token_by_hostname_not_substring():
 
     asyncio.run(go("https://raw.githubusercontent.com/o/r/main/CHANGELOG.md"))
     asyncio.run(go("https://atacante.example/api.github.com/x"))
+    asyncio.run(go("http://raw.githubusercontent.com/o/r/main/CHANGELOG.md"))
+    asyncio.run(go("https://raw.githubusercontent.com:8443/o/r/main/CHANGELOG.md"))
     assert raw.calls[0].request.headers["authorization"] == "Bearer ghp_real"
     assert "authorization" not in evil.calls[0].request.headers
+    assert "authorization" not in plaintext.calls[0].request.headers
+    assert "authorization" not in other_port.calls[0].request.headers
 
 
 def test_masked_secret_cannot_follow_a_new_url(client):
@@ -114,6 +155,7 @@ def test_guard_checks_redirects():
     respx.get("https://publico.example/x").mock(
         return_value=httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data/"})
     )
+    respx.route(host="169.254.169.254").pass_through()
 
     async def go():
         async with safehttp.client(follow_redirects=True) as c:
@@ -121,6 +163,47 @@ def test_guard_checks_redirects():
 
     with pytest.raises(safehttp.BlockedDestination):
         asyncio.run(go())
+
+
+@respx.mock
+def test_outbound_credential_stays_with_its_origin():
+    respx.get("https://gitlab.example/releases").mock(return_value=httpx.Response(302, headers={"location": "/moved"}))
+    same = respx.get("https://gitlab.example/moved").mock(
+        return_value=httpx.Response(302, headers={"location": "https://mirror.example/releases"})
+    )
+    other = respx.get("https://mirror.example/releases").mock(return_value=httpx.Response(200))
+
+    async def go():
+        async with safehttp.client(follow_redirects=True) as client:
+            await client.get("https://gitlab.example/releases", headers={"Private-Token": "test-token"})
+            with pytest.raises(safehttp.BlockedDestination):
+                await client.get("http://gitlab.example/releases", headers={"Private-Token": "test-token"})
+
+    asyncio.run(go())
+    assert same.calls[0].request.headers["private-token"] == "test-token"
+    assert "private-token" not in other.calls[0].request.headers
+
+
+def test_private_destination_permission_and_connection_use_same_address(monkeypatch):
+    host, port, address = "prom.example", 9443, "10.1.2.3"
+    resolve = AsyncMock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))])
+    connect = AsyncMock(side_effect=httpcore.ConnectError("test connection stopped"))
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect)
+
+    async def go():
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+        settings = Settings(outbound_private_origins=(f"https://{host}:{port}",))
+        monkeypatch.setattr(safehttp, "get_settings", lambda: settings)
+        async with safehttp.client() as client:
+            with pytest.raises(safehttp.BlockedDestination):
+                await client.get(f"http://{host}:{port}/")
+            connect.assert_not_awaited()
+            with pytest.raises(httpx.ConnectError, match="Could not connect"):
+                await client.get(f"https://{host}:{port}/")
+
+    asyncio.run(go())
+    assert resolve.await_count == 2
+    assert connect.await_args.args[:2] == (address, port)
 
 
 @respx.mock
