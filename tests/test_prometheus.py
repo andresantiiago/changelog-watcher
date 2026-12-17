@@ -135,7 +135,7 @@ def test_build_query_helm_label_with_prefix_fallback():
         None,
         Environment(name="d"),
     )
-    label, _, fallback = q.partition(" or ")
+    label, _, fallback = q.partition(") or ((")
     assert 'label_app_kubernetes_io_instance="argocd"' in label and "group_left()" in label
     assert 'pod=~"argocd-.+"' in fallback and "unless on()" in fallback
     assert q.count('image=~"(.*/)?quay') == 3  # the image filter applies to every branch
@@ -500,3 +500,58 @@ def test_suggest_picks_the_same_workload_whatever_the_series_order():
             "deployment",
             "argocd-server",
         )
+
+
+CILIUM = "quay.io/cilium/cilium:v1.19.5@sha256:20fbb000"
+
+
+@pytest.mark.parametrize("image", ["sha256:20fbb000", "quay.io/cilium/cilium@sha256:20fbb000", None])
+def test_pick_version_takes_tag_from_image_spec(image):
+    det = prom.pick_version([{"metric": {"image": image, "image_spec": CILIUM}}])
+    assert (det.image, det.version) == (CILIUM, "1.19.5")
+
+
+def test_pick_version_keeps_tagged_image_over_image_spec():
+    det = prom.pick_version([{"metric": {"image": "nginx:1.25.0", "image_spec": "nginx:1.24.0"}}])
+    assert det.version == "1.25.0"
+
+
+def test_pick_version_never_reports_a_bare_digest():
+    det = prom.pick_version([{"metric": {"image": "sha256:20fbb000"}}])
+    assert (det.image, det.version, det.images) == (None, None, {})
+
+
+def test_image_matchers_also_match_image_spec_of_a_bare_digest():
+    spec = 'image=~"sha256:.*", image_spec=~"(.*/)?quay\\\\.io/cilium/cilium(:.*|@.*)?"'
+    kw = dict(image_pattern="quay.io/cilium/cilium", container_name=None, workload_name="cilium")
+    image = prom.build_query(_project(detection_mode="image", **kw), None, Environment(name="d"))
+    first, _, second = image.partition(" or ")
+    assert spec not in first and spec in second and 'namespace="argocd"' in second
+    helm = prom.build_query(_project(detection_mode="helm", **kw), None, Environment(name="d"))
+    assert helm.count(spec) == 3
+    # "or" binds looser than "*" and "unless": each pair of selectors must be parenthesised
+    assert helm.startswith("((kube_pod_container_info{")
+    assert re.search(r"\}\) \* on\(namespace, pod\) group_left\(\)", helm)
+    assert re.search(r"\}\) unless on\(\) \(kube_pod_container_info", helm)
+
+
+@respx.mock
+def test_discover_takes_image_from_image_spec_and_skips_bare_digests():
+    ns = "kube-system"
+    series = [
+        {
+            "namespace": ns,
+            "pod": "cilium-abcde",
+            "container": "agent",
+            "image": "sha256:20fbb000",
+            "image_spec": CILIUM,
+        },
+        {"namespace": ns, "pod": "ghost-abcde", "container": "ghost", "image": "sha256:dead"},
+    ]
+    respx.get("http://prom:9090/api/v1/query").mock(side_effect=_answer({"kube_pod_container_info": series}))
+    tracked = _project(
+        id=1, detection_mode="image", image_pattern="quay.io/cilium/cilium", workload_namespace=ns, container_name=None
+    )
+    (group,) = asyncio.run(prom.discover(ENV, projects=[tracked]))
+    assert (group["image"], group["version"]) == (CILIUM, "1.19.5")
+    assert group["project"] == {"id": 1, "name": "argocd"}
