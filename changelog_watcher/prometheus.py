@@ -225,7 +225,10 @@ async def detect(project, deployment, environment) -> Detection:
         raise PrometheusError(_("no series found for: {query}", query=query))
     if det.version is None:
         raise PrometheusError(
-            _("could not extract a version from image '{image}'", image=det.image or series[0]["metric"].get("image"))
+            _(
+                "could not extract a version from image '{image}'",
+                image=det.image or series[0].get("metric", {}).get("image"),
+            )
         )
     return det
 
