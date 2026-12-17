@@ -108,7 +108,20 @@ def test_suggest_source_failures_are_skipped(client):
         mock.get(host="api.github.com").mock(return_value=httpx.Response(403, headers={"x-ratelimit-remaining": "0"}))
         r = client.get("/api/suggest-source", params={"image": "ghcr.io/stefanprodan/podinfo:6.7.1"})
     assert [(c["source_type"], c["repository"]) for c in r.json()["candidates"]] == [
-        ("github_releases", "stefanprodan/podinfo")
+        ("github_releases", "stefanprodan/podinfo"),
+        ("ghcr", "stefanprodan/podinfo"),
+    ]
+
+
+def test_suggest_source_nested_ghcr_image(client):
+    with respx.mock(assert_all_called=False) as mock:
+        mock.route(host="testserver").pass_through()
+        mock.get(host="ghcr.io").mock(return_value=httpx.Response(404))
+        mock.get(host="api.github.com").mock(return_value=httpx.Response(200, json={"items": []}))
+        mock.get(host="artifacthub.io").mock(return_value=httpx.Response(200, json={"packages": []}))
+        r = client.get("/api/suggest-source", params={"image": "ghcr.io/org/repo/image:1.0"})
+    assert [(c["source_type"], c["repository"], c["reason"]) for c in r.json()["candidates"]] == [
+        ("ghcr", "org/repo/image", "image on ghcr.io")
     ]
 
 

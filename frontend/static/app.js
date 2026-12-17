@@ -114,6 +114,8 @@ function repoUrl(p) {
     }
     case "quay":
       return `https://quay.io/repository/${r.replace(/^quay\.io\//, "").split(":")[0]}`;
+    case "ghcr": // ghcr.io/<image> redirects browsers to the GitHub package page
+      return `https://ghcr.io/${r.toLowerCase().replace(/^ghcr\.io\//, "").split(/[:@]/)[0]}`;
     default:
       return r.startsWith("http") ? r : null;
   }
@@ -675,6 +677,19 @@ async function viewApps(view) {
   $("#new-app", view).addEventListener("click", () => projectForm());
 }
 
+/** Confirm and delete an application, then show the app list. onDeleted runs only if the DELETE worked. */
+async function deleteProject(p, onDeleted) {
+  if (!confirm(t("Delete {name}? Its release history is deleted too.", { name: p.name }))) return;
+  try {
+    await api(`/api/projects/${p.id}`, { method: "DELETE" });
+  } catch (e) { return toast(e.message, true); }
+  onDeleted?.();
+  toast(t("Application deleted"));
+  await loadBase();
+  // setting the current hash again fires no hashchange
+  if (location.hash === "#/apps") route(); else location.hash = "#/apps";
+}
+
 /** ``p`` is an existing project, or (with isNew) a prefill such as a discovery suggestion.
  * ``hint`` ({image, chart}) feeds the source suggestion. */
 function projectForm(p = null, isNew = !p, hint = {}) {
@@ -755,10 +770,15 @@ function projectForm(p = null, isNew = !p, hint = {}) {
     },
   });
   const form = m.form;
+  if (!isNew) {
+    $("footer", form).insertAdjacentHTML("afterbegin", `<button data-write class="btn danger" id="p-del" type="button" style="margin-right:auto">${t("Delete")}</button>`);
+    $("#p-del", form).addEventListener("click", () => deleteProject(p, m.close));
+  }
   const hints = {
     github_releases: "owner/repo", github_tags: "owner/repo", gitlab_releases: "grupo/projeto", gitlab_tags: "grupo/projeto",
     helm_index: t("Helm repository URL, e.g. https://argoproj.github.io/argo-helm"), dockerhub: t("image, e.g. library/nginx or bitnami/redis"),
     quay: t("image, e.g. quay.io/prometheus/prometheus"),
+    ghcr: t("image, e.g. ghcr.io/stefanprodan/podinfo"),
     changelog: t("URL of the CHANGELOG.md (raw or github.com/.../blob/...)"),
     webpage: t("URL of the page listing the versions – use the tag pattern to ignore other versions mentioned"),
   };
@@ -859,13 +879,7 @@ async function viewAppDetail(view, id) {
   renderReleases(releases.slice(0, 50));
   $("#d-refresh", view).addEventListener("click", () => startRefresh([p.id]));
   $("#d-edit", view).addEventListener("click", () => projectForm(p));
-  $("#d-del", view).addEventListener("click", async () => {
-    if (!confirm(t("Delete {name}? Its release history is deleted too.", { name: p.name }))) return;
-    await api(`/api/projects/${p.id}`, { method: "DELETE" });
-    toast(t("Application deleted"));
-    await loadBase();
-    location.hash = "#/apps";
-  });
+  $("#d-del", view).addEventListener("click", () => deleteProject(p));
   $$("[data-notes]", view).forEach((b) => b.addEventListener("click", async () => {
     const s = mine.find((x) => x.environment_id === Number(b.dataset.notes));
     const list = await api(`/api/projects/${p.id}/changelog?from=${encodeURIComponent(s.current_version)}`);
@@ -1173,7 +1187,7 @@ async function viewDiscover(view) {
   };
   $("#dc-all", view).addEventListener("click", async (e) => {
     const todo = comps().filter(({ c }) => !c.project);
-    if (!confirm(t("Monitor {n} image(s)? Each image becomes an application. Without a known repository, the Docker Hub or Quay.io image is used – adjust it later in Applications.", { n: todo.length }))) return;
+    if (!confirm(t("Monitor {n} image(s)? Each image becomes an application. Without a known repository, the Docker Hub, Quay.io or ghcr.io image is used – adjust it later in Applications.", { n: todo.length }))) return;
     e.target.disabled = true;
     let ok = 0; const fails = [];
     for (const { c } of todo) {
@@ -1182,7 +1196,7 @@ async function viewDiscover(view) {
       const repository = sg.repository || image;
       if (!repository) { fails.push(`${sg.name}: ${t("no image/repository")}`); continue; }
       try {
-        await api("/api/projects?refresh=false", { method: "POST", body: { ...sg, repository, source_type: sg.repository ? "github_releases" : image.startsWith("quay.io/") ? "quay" : "dockerhub",
+        await api("/api/projects?refresh=false", { method: "POST", body: { ...sg, repository, source_type: sg.repository ? "github_releases" : image.startsWith("quay.io/") ? "quay" : image.startsWith("ghcr.io/") ? "ghcr" : "dockerhub",
           deployments: { [st.env]: { version_source: "prometheus" } } } });
         ok++;
       } catch (err) { fails.push(`${sg.name}: ${err.message}`); }

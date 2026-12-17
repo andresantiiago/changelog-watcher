@@ -8,6 +8,15 @@ import httpx
 from ..i18n import _
 from ..models import aware
 
+MANIFEST_TYPES = ", ".join(
+    (
+        "application/vnd.oci.image.index.v1+json",
+        "application/vnd.docker.distribution.manifest.list.v2+json",
+        "application/vnd.oci.image.manifest.v1+json",
+        "application/vnd.docker.distribution.manifest.v2+json",
+    )
+)
+
 
 class SourceError(RuntimeError):
     pass
@@ -51,6 +60,18 @@ async def get_json(client: httpx.AsyncClient, url: str, **kwargs):
         raise SourceError(_("access denied ({status}) at {url}", status=resp.status_code, url=url))
     resp.raise_for_status()
     return resp
+
+
+async def image_config(get, base: str, ref: str) -> dict:
+    """Config of an image in a registry: manifest (or one platform of a multi-arch index) -> config blob.
+
+    ``get(url)`` does the authenticated request (with the manifest Accept types)."""
+    manifest = (await get(f"{base}/manifests/{ref}")).json()
+    if "manifests" in manifest:  # multi-arch index: any platform carries the same labels
+        items = [m for m in manifest["manifests"] if m.get("platform", {}).get("os") != "unknown"]  # no attestations
+        pick = next((m for m in items if m.get("platform", {}).get("architecture") == "amd64"), items[0])
+        manifest = (await get(f"{base}/manifests/{pick['digest']}")).json()
+    return (await get(f"{base}/blobs/{manifest['config']['digest']}")).json()
 
 
 async def paged(client: httpx.AsyncClient, url: str, settings, headers: dict | None = None):
