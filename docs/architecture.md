@@ -8,7 +8,7 @@
 
 ```
 changelog_watcher/
-  sources/      release sources (github, gitlab, helm, dockerhub, quay, changelog, web page)
+  sources/      release sources (github, gitlab, helm, dockerhub, quay, ghcr, changelog, web page)
   prometheus.py detection of the version in use via kube_pod_container_info
   kube.py       detection via the Kubernetes API (workload image, Argo CD, Flux)
   versioning.py version parsing and bugfix/minor/major classification
@@ -38,6 +38,12 @@ from Prometheus itself.
   "pure" version tags are considered (variants like `-alpine` are ignored; the version in use
   `1.25.3-alpine` becomes `1.25.3`).
 - Only public **Quay.io** repositories are supported (no token).
+- **ghcr.io** (`ghcr` source): only public images (anonymous pull; `GITHUB_TOKEN` is not sent).
+  `repository` is `org/app` or nested (`org/repo/image`), with or without `ghcr.io/`. The registry
+  has no tag dates nor a newest-first order: all tags are read (up to 30 pages of 1000, not
+  `MAX_RELEASE_PAGES`; truncation is logged as a WARNING), and each refresh dates up to 25 of the
+  newest undated versions by the image's `created` field (reproducible builds may have none).
+  Without `tag_pattern`, only "pure" version tags are considered, as above.
 - The GitHub API without a token allows 60 requests/hour — set `GITHUB_TOKEN`.
 - Paginated sources (`MAX_RELEASE_PAGES`) only look at the N×100 most recent versions. Very old
   versions in use may have no date (libyears not computed).

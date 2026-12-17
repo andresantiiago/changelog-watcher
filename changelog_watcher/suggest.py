@@ -14,20 +14,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from .i18n import _
-from .sources.base import get_json
+from .sources.base import MANIFEST_TYPES, get_json, image_config
 from .sources.github import _headers as github_headers
 from .versioning import ghcr_repository, image_repository, image_tag
 
 log = logging.getLogger(__name__)
 
-_MANIFEST_TYPES = ", ".join(
-    (
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-        "application/vnd.oci.image.manifest.v1+json",
-        "application/vnd.docker.distribution.manifest.v2+json",
-    )
-)
 _REPO_URL = re.compile(r"^https?://(github\.com|gitlab\.com)/([\w.-]+(?:/[\w.-]+)+)$")
 # ponytail: public registries only, so the API never proxies into the internal network (SSRF);
 # a setting for extra registries if anonymous private registries are ever needed.
@@ -84,6 +76,8 @@ def _registry_source(host: str, path: str) -> tuple[str, str] | None:
         return "dockerhub", path.removeprefix("library/")
     if host == "quay.io" and path.count("/") == 1:  # namespace/repository only
         return "quay", path
+    if host == "ghcr.io" and "/" in path:
+        return "ghcr", path
     return None
 
 
@@ -96,7 +90,7 @@ async def _image_labels(client: httpx.AsyncClient, image: str) -> dict:
     host, repo = _registry(image)
     domain = ".".join(host.split(".")[-2:])  # registry-1.docker.io -> docker.io
     base = f"https://{host}/v2/{repo}"
-    headers = {"Accept": _MANIFEST_TYPES}
+    headers = {"Accept": MANIFEST_TYPES}
 
     async def get(url: str) -> httpx.Response:
         resp = await client.get(url, headers=headers)
@@ -117,12 +111,7 @@ async def _image_labels(client: httpx.AsyncClient, image: str) -> dict:
         return resp.raise_for_status()
 
     ref = image.partition("@")[2] or image_tag(image) or "latest"
-    manifest = (await get(f"{base}/manifests/{ref}")).json()
-    if "manifests" in manifest:  # multi-arch index: any platform carries the same labels
-        items = [m for m in manifest["manifests"] if m.get("platform", {}).get("os") != "unknown"]  # no attestations
-        pick = next((m for m in items if m.get("platform", {}).get("architecture") == "amd64"), items[0])
-        manifest = (await get(f"{base}/manifests/{pick['digest']}")).json()
-    config = (await get(f"{base}/blobs/{manifest['config']['digest']}")).json()
+    config = await image_config(get, base, ref)
     return (config.get("config") or {}).get("Labels") or {}
 
 
@@ -262,8 +251,8 @@ async def suggest_sources(
     ghcr = [_candidate("github_releases", gh, _("image on ghcr.io"))] if gh else []
     registry = []
     if image and (source := _registry_source(*_registry(image))):
-        reason = _("image on Quay.io") if source[0] == "quay" else _("image on Docker Hub")
-        registry.append(_candidate(*source, reason))
+        reasons = {"dockerhub": _("image on Docker Hub"), "quay": _("image on Quay.io"), "ghcr": _("image on ghcr.io")}
+        registry.append(_candidate(*source, reasons[source[0]]))
 
     # Most reliable first: the image's own label (or its public equivalent's), then registry/chart
     # hints, GitHub search last.

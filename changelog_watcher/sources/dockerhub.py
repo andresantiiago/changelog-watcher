@@ -28,7 +28,7 @@ def _repo(project) -> str:
 
 
 async def collect_tags(project, settings, pages, tag_url, hints: list[str] | None = None) -> list[ReleaseData]:
-    """Filtering shared by the image registries (Docker Hub, Quay.io).
+    """Filtering shared by the image registries (Docker Hub, Quay.io, ghcr.io).
 
     ``pages(line)`` yields each page of the tag listing as ``(name, published_at)`` pairs,
     narrowed to tags containing ``line`` when given. The listing is capped

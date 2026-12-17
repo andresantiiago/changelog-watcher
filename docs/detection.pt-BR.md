@@ -95,14 +95,15 @@ formulário. As sugestões vêm, nesta ordem, de:
    registry.gitlab.com, docker.elastic.co), para a API não acessar hosts da rede interna;
 2. imagem de registry interno (ex.: `registry.intranet/nginx:1.30.0`): procura a imagem pública
    da qual ela é mirror, com a mesma tag (ou digest), e usa o label dela ou a imagem do Docker
-   Hub / Quay.io. Tenta, nesta ordem: o registry original quando ele está no caminho
+   Hub / Quay.io / ghcr.io. Tenta, nesta ordem: o registry original quando ele está no caminho
    (`harbor.corp/proxy/quay.io/org/app` → `quay.io/org/app`), `ghcr.io` e Docker Hub com os
    dois últimos segmentos do caminho, e as imagens do Docker Hub com o mesmo nome que sejam
    oficiais ou tenham ao menos 100 mil pulls;
 3. imagem no `ghcr.io` → repositório GitHub de mesmo nome;
 4. [Artifact Hub](https://artifacthub.io): repositórios Helm com um chart de mesmo nome,
    comparando pelo `appVersion` (oficiais ou com ao menos 5 estrelas);
-5. imagem no Docker Hub (fonte `dockerhub`) ou no quay.io (fonte `quay`);
+5. imagem no Docker Hub (fonte `dockerhub`), no quay.io (fonte `quay`) ou no ghcr.io (fonte
+   `ghcr`, inclusive caminhos aninhados como `org/repo/imagem`);
 6. busca no GitHub por repositórios com o mesmo nome e ao menos 50 estrelas, por estrelas (use
    `GITHUB_TOKEN` para não esbarrar no limite de 10 buscas/min sem autenticação).
 

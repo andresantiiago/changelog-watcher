@@ -113,6 +113,7 @@ def candidates(project: Project) -> list[str]:
         "gitlab_tags",
         "dockerhub",
         "quay",
+        "ghcr",
     ):
         last = repo.split("/")[-1].split(":")[0].removesuffix(".git")
         out.append(_norm(last))

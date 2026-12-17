@@ -11,7 +11,7 @@ Acompanha os changelogs/releases de uma lista de aplicações, compara com a ver
 que está rodando em cada ambiente e avisa o que precisa ser atualizado.
 
 - **Fontes de releases**: GitHub Releases/Tags, GitLab Releases/Tags, repositórios
-  Helm (`index.yaml`), Docker Hub, Quay.io (repositórios públicos), arquivos
+  Helm (`index.yaml`), Docker Hub, Quay.io e ghcr.io (repositórios públicos), arquivos
   `CHANGELOG.md` ou qualquer **página web** que liste as versões.
 - **Versão em uso** informada manualmente ou **descoberta pelo Prometheus**
   (imagem do Deployment/StatefulSet/DaemonSet via kube-state-metrics), inclusive

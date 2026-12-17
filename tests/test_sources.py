@@ -1,5 +1,6 @@
 import asyncio
 import re
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -7,7 +8,7 @@ import respx
 
 from changelog_watcher.config import Settings
 from changelog_watcher.models import Project
-from changelog_watcher.sources import SourceError, fetch_releases
+from changelog_watcher.sources import SourceError, fetch_releases, ghcr
 from changelog_watcher.sources.changelog import parse_changelog
 
 CHANGELOG = """# Changelog
@@ -354,3 +355,106 @@ def test_source_empty_response():
 
     respx.get("https://api.github.com/repos/org/repo/releases").mock(return_value=httpx.Response(200, json=[]))
     assert asyncio.run(_run(_project())) == []
+
+
+GHCR = "https://ghcr.io/v2/org/app"
+
+
+def _ghcr_token(repo="org/app"):
+    respx.get("https://ghcr.io/token", params={"scope": f"repository:{repo}:pull"}).mock(
+        return_value=httpx.Response(200, json={"token": "anon"})
+    )
+
+
+async def _run_ghcr(project, known_dates=None):
+    # Same redirect policy as the app's client (blobs are served by another host).
+    async with httpx.AsyncClient(follow_redirects=True) as c:
+        return await fetch_releases(project, c, Settings(max_release_pages=1, github_token="ghp_secret"), known_dates)
+
+
+@respx.mock
+def test_ghcr_tags_paginated_filtered_and_dated():
+    _ghcr_token()
+    link = '</v2/org/app/tags/list?last=v1.1.0&n=1000>; rel="next"'
+    respx.get(f"{GHCR}/tags/list", params={"last": "v1.1.0"}).mock(
+        return_value=httpx.Response(200, json={"tags": ["v1.2.0", "v1.3.0"]})
+    )
+    respx.get(f"{GHCR}/tags/list").mock(
+        return_value=httpx.Response(
+            200, headers={"link": link}, json={"tags": ["latest", "sha256-abc.sig", "v1.2", "v1.1.0"]}
+        )
+    )
+    # v1.3.0 is multi-arch, its blob redirects to another host; v1.2.0 fails (no date, no error).
+    respx.get(f"{GHCR}/manifests/v1.3.0").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "manifests": [
+                    {"digest": "sha256:att", "platform": {"os": "unknown", "architecture": "unknown"}},
+                    {"digest": "sha256:amd", "platform": {"os": "linux", "architecture": "amd64"}},
+                ]
+            },
+        )
+    )
+    respx.get(f"{GHCR}/manifests/sha256:amd").mock(
+        return_value=httpx.Response(200, json={"config": {"digest": "sha256:cfg"}})
+    )
+    respx.get(f"{GHCR}/blobs/sha256:cfg").mock(
+        return_value=httpx.Response(307, headers={"location": "https://blobs.example.com/cfg"})
+    )
+    blob = respx.get("https://blobs.example.com/cfg").mock(
+        return_value=httpx.Response(200, json={"created": "2024-05-01T10:00:00.123456789Z"})
+    )
+    respx.get(f"{GHCR}/manifests/v1.2.0").mock(return_value=httpx.Response(500))
+
+    p = _project(source_type="ghcr", repository="ghcr.io/Org/App:v1.1.0")
+    known = datetime(2024, 1, 1, tzinfo=UTC)
+    rels = asyncio.run(_run_ghcr(p, {"v1.1.0": known}))
+
+    assert {r.tag: r.published_at and r.published_at.date().isoformat() for r in rels} == {
+        "v1.1.0": "2024-01-01",  # known: not looked up again (no manifest route for it)
+        "v1.2.0": None,
+        "v1.3.0": "2024-05-01",
+    }
+    assert rels[0].url == "https://ghcr.io/org/app"
+    assert "authorization" not in blob.calls[0].request.headers
+    sent = {c.request.headers.get("authorization") for c in respx.calls}
+    assert sent == {None, "Bearer anon"}  # never GITHUB_TOKEN
+
+
+@respx.mock
+def test_ghcr_nested_repository_truncation_and_foreign_next_link(monkeypatch, caplog):
+    _ghcr_token("org/repo/image")
+    base = "https://ghcr.io/v2/org/repo/image/tags/list"
+    respx.get(base).mock(
+        return_value=httpx.Response(200, headers={"link": f'<{base}?last=1.0.0>; rel="next"'}, json={"tags": ["1.0.0"]})
+    )
+    respx.get("https://ghcr.io/v2/org/repo/image/manifests/1.0.0").mock(return_value=httpx.Response(404))
+    monkeypatch.setattr(ghcr, "MAX_TAG_PAGES", 2)
+    p = _project(source_type="ghcr", repository="org/repo/image")
+    assert [r.tag for r in asyncio.run(_run_ghcr(p))] == ["1.0.0"]
+    assert "truncated" in caplog.text
+
+    foreign = respx.get(host="evil.example.com").mock(return_value=httpx.Response(200, json={"tags": []}))
+    respx.get(base).mock(
+        return_value=httpx.Response(
+            200, headers={"link": '<https://evil.example.com/x>; rel="next"'}, json={"tags": ["1.0.0"]}
+        )
+    )
+    asyncio.run(_run_ghcr(p))
+    assert not foreign.called
+
+
+@respx.mock
+def test_ghcr_missing_or_private_image():
+    respx.get("https://ghcr.io/token").mock(return_value=httpx.Response(403))
+    with pytest.raises(SourceError, match="org/app"):
+        asyncio.run(_run_ghcr(_project(source_type="ghcr", repository="org/app")))
+
+
+@pytest.mark.parametrize(
+    "repository", ["app", "org/..", "../app", "org//app", "org/app?n=1", "org/app#x", "org/%2e%2e", "org /app"]
+)
+def test_ghcr_invalid_repository(repository):
+    with pytest.raises(SourceError, match=re.escape(repository)):
+        asyncio.run(_run_ghcr(_project(source_type="ghcr", repository=repository)))

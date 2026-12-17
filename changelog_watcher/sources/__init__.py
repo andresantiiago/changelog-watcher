@@ -6,7 +6,7 @@ import httpx
 
 from ..analysis import pv
 from ..i18n import _
-from . import changelog, dockerhub, github, gitlab, helm, quay
+from . import changelog, dockerhub, ghcr, github, gitlab, helm, quay
 from .base import ReleaseData, SourceError
 
 SOURCE_TYPES = {
@@ -17,6 +17,7 @@ SOURCE_TYPES = {
     "helm_index": "Helm repository (index.yaml)",
     "dockerhub": "Docker Hub (tags)",
     "quay": "Quay.io (tags)",
+    "ghcr": "ghcr.io (tags)",
     "changelog": "CHANGELOG.md file",
     "webpage": "Web page listing the versions",
 }
@@ -30,6 +31,7 @@ _FETCHERS = {
     "helm_index": lambda p, c, s, k, h: helm.fetch_index(p, c, s),
     "dockerhub": lambda p, c, s, k, h: dockerhub.fetch_tags(p, c, s, h),
     "quay": lambda p, c, s, k, h: quay.fetch_tags(p, c, s, h),
+    "ghcr": lambda p, c, s, k, h: ghcr.fetch_tags(p, c, s, k),
     "changelog": lambda p, c, s, k, h: changelog.fetch_changelog(p, c, s),
     "webpage": lambda p, c, s, k, h: changelog.fetch_page(p, c, s),
 }
