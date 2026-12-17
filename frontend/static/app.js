@@ -115,7 +115,7 @@ function repoUrl(p) {
     case "quay":
       return `https://quay.io/repository/${r.replace(/^quay\.io\//, "").split(":")[0]}`;
     case "ghcr": // ghcr.io/<image> redirects browsers to the GitHub package page
-      return `https://ghcr.io/${r.replace(/^ghcr\.io\//, "").split(/[:@]/)[0]}`;
+      return `https://ghcr.io/${r.toLowerCase().replace(/^ghcr\.io\//, "").split(/[:@]/)[0]}`;
     default:
       return r.startsWith("http") ? r : null;
   }
