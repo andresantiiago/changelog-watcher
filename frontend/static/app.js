@@ -677,6 +677,19 @@ async function viewApps(view) {
   $("#new-app", view).addEventListener("click", () => projectForm());
 }
 
+/** Confirm and delete an application, then show the app list. onDeleted runs only if the DELETE worked. */
+async function deleteProject(p, onDeleted) {
+  if (!confirm(t("Delete {name}? Its release history is deleted too.", { name: p.name }))) return;
+  try {
+    await api(`/api/projects/${p.id}`, { method: "DELETE" });
+  } catch (e) { return toast(e.message, true); }
+  onDeleted?.();
+  toast(t("Application deleted"));
+  await loadBase();
+  // setting the current hash again fires no hashchange
+  if (location.hash === "#/apps") route(); else location.hash = "#/apps";
+}
+
 /** ``p`` is an existing project, or (with isNew) a prefill such as a discovery suggestion.
  * ``hint`` ({image, chart}) feeds the source suggestion. */
 function projectForm(p = null, isNew = !p, hint = {}) {
@@ -757,6 +770,10 @@ function projectForm(p = null, isNew = !p, hint = {}) {
     },
   });
   const form = m.form;
+  if (!isNew) {
+    $("footer", form).insertAdjacentHTML("afterbegin", `<button data-write class="btn danger" id="p-del" type="button" style="margin-right:auto">${t("Delete")}</button>`);
+    $("#p-del", form).addEventListener("click", () => deleteProject(p, m.close));
+  }
   const hints = {
     github_releases: "owner/repo", github_tags: "owner/repo", gitlab_releases: "grupo/projeto", gitlab_tags: "grupo/projeto",
     helm_index: t("Helm repository URL, e.g. https://argoproj.github.io/argo-helm"), dockerhub: t("image, e.g. library/nginx or bitnami/redis"),
@@ -862,13 +879,7 @@ async function viewAppDetail(view, id) {
   renderReleases(releases.slice(0, 50));
   $("#d-refresh", view).addEventListener("click", () => startRefresh([p.id]));
   $("#d-edit", view).addEventListener("click", () => projectForm(p));
-  $("#d-del", view).addEventListener("click", async () => {
-    if (!confirm(t("Delete {name}? Its release history is deleted too.", { name: p.name }))) return;
-    await api(`/api/projects/${p.id}`, { method: "DELETE" });
-    toast(t("Application deleted"));
-    await loadBase();
-    location.hash = "#/apps";
-  });
+  $("#d-del", view).addEventListener("click", () => deleteProject(p));
   $$("[data-notes]", view).forEach((b) => b.addEventListener("click", async () => {
     const s = mine.find((x) => x.environment_id === Number(b.dataset.notes));
     const list = await api(`/api/projects/${p.id}/changelog?from=${encodeURIComponent(s.current_version)}`);
