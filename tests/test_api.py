@@ -135,20 +135,6 @@ def test_history_snapshot(client, seeded):
     assert prod["libyears_avg"] is not None
 
 
-def test_history_libyears_avg_fallback(client, seeded):
-    """Snapshots saved before libyears_avg existed get it approximated from the sum."""
-    from datetime import date
-
-    from changelog_watcher.db import session_scope
-    from changelog_watcher.models import Environment, Snapshot
-
-    with session_scope() as s:
-        env = s.query(Environment).filter_by(name="producao").one()
-        s.add(Snapshot(environment_id=env.id, day=date.today(), total=4, unknown=1, libyears=3.0))
-    prod = next(h for h in client.get("/api/history").json() if h["environment"] == "producao")
-    assert prod["libyears_avg"] == 1.0
-
-
 def test_summarize_libyears_avg():
     from changelog_watcher.analysis import DeploymentStatus, summarize
 
@@ -240,6 +226,19 @@ def test_adds_missing_columns(tmp_path):
     assert "version_scheme" in cols and "detection_mode" in cols
     assert sqlite3.connect(path).execute("SELECT version_scheme, enabled FROM projects").fetchone() == ("semver", 1)
     dbmod.init_engine("sqlite:///:memory:")
+
+
+def test_readyz_reports_an_unavailable_database(client, monkeypatch, tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from changelog_watcher import db as dbmod
+
+    assert client.get("/readyz").status_code == 200
+    broken = create_engine(f"sqlite:///{tmp_path / 'missing' / 'x.db'}")
+    monkeypatch.setattr(dbmod, "_SessionLocal", sessionmaker(bind=broken))
+    r = client.get("/readyz")
+    assert r.status_code == 503 and r.json() == {"status": "error"}  # open route: no exception text
 
 
 def test_only_sqlite_is_supported():

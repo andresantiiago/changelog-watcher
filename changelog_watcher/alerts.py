@@ -31,13 +31,12 @@ ICONS = {"major": "🔴", "security": "🛡️", "overdue": "⏰"}
 def find_alerts(session: Session, webhook: Webhook, statuses: list) -> list[dict]:
     """Alerts this webhook's rules raise now (already-sent ones included)."""
     envs = set(webhook.environment_ids or [])  # empty = all environments
-    versions_cache: dict[int, dict] = {}
     out = []
     for st in statuses:
         if envs and st.environment_id not in envs:
             continue
         project = session.get(Project, st.project_id)
-        versions = versions_cache.setdefault(project.id, project_versions(project))
+        versions = project_versions(project)
         current = pv(project, st.current_version)
         hits: list[tuple[str, str]] = []  # (rule, version)
         if webhook.alert_major and st.major_behind and st.latest_major:
@@ -111,7 +110,7 @@ async def send_alerts(session: Session) -> list[dict]:
         return []
     statuses = compute_statuses(session)
     results = []
-    async with safehttp.client(timeout=get_settings().http_timeout) as client:
+    async with safehttp.client() as client:
         for wh in hooks:
             sent = {
                 (r.project_id, r.environment_id, r.rule, r.version)

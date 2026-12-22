@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from . import kube, safehttp
 from . import prometheus as prom
 from .alerts import send_alerts
-from .analysis import compute_statuses, load_environments, pv, summarize
+from .analysis import compute_statuses, load_environments, summarize
 from .config import get_settings
 from .db import session_scope
 from .eol import refresh_eol
@@ -91,14 +91,12 @@ async def refresh_project_releases(project_id: int, client: httpx.AsyncClient) -
             return 0
         existing = {r.tag: r for r in s.scalars(select(Release).where(Release.project_id == project_id))}
         for item in data:
-            parsed = pv(p, item.tag, use_pattern=True)
             rel = existing.get(item.tag)
             if rel is None:
                 rel = Release(project_id=project_id, tag=item.tag)
                 s.add(rel)
                 existing[item.tag] = rel
                 new += 1
-            rel.version = str(parsed) if parsed else None
             rel.title = item.title or rel.title
             rel.prerelease = item.prerelease
             rel.published_at = item.published_at or rel.published_at
@@ -149,8 +147,6 @@ async def detect_versions(project_ids: list[int] | None = None) -> tuple[int, in
                 continue
             dep.detected_at = utcnow()
             if det:
-                if det.version != dep.detected_version:
-                    dep.version_changed_at = utcnow()
                 dep.detected_version = det.version
                 dep.detected_image = det.image
                 dep.detection_error = None
@@ -206,11 +202,7 @@ async def run_refresh(project_ids: list[int] | None = None, detect: bool = True)
                     stmt = stmt.where(Project.id.in_(project_ids))
                 ids = list(s.scalars(stmt))
             sem = asyncio.Semaphore(6)
-            async with safehttp.client(
-                timeout=settings.http_timeout,
-                follow_redirects=True,
-                headers={"User-Agent": "changelog-watcher"},
-            ) as client:
+            async with safehttp.client(follow_redirects=True) as client:
 
                 async def one(pid: int):
                     async with sem:

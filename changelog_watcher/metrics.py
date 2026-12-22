@@ -156,29 +156,6 @@ class WatcherCollector(Collector):
             "Deployments with an update of the given type (not exclusive)",
             labels=["environment", "type"],
         )
-        env_ratio = GaugeMetricFamily(
-            P + "environment_up_to_date_ratio",
-            "Fraction of up-to-date deployments (unknown ones excluded)",
-            labels=["environment"],
-        )
-        env_total = GaugeMetricFamily(
-            P + "environment_apps_total", "Total deployments in the environment", labels=["environment"]
-        )
-        env_lib = GaugeMetricFamily(
-            P + "environment_libyears_total", "Sum of libyears in the environment", labels=["environment"]
-        )
-        env_lib_avg = GaugeMetricFamily(
-            P + "environment_libyears_avg", "Average libyears per deployment in the environment", labels=["environment"]
-        )
-        env_avg = GaugeMetricFamily(
-            P + "environment_outdated_days_avg", "Average days outdated", labels=["environment"]
-        )
-        env_max = GaugeMetricFamily(
-            P + "environment_outdated_days_max", "Largest delay in days", labels=["environment"]
-        )
-        env_behind = GaugeMetricFamily(
-            P + "environment_versions_behind_total", "Sum of versions behind", labels=["environment"]
-        )
         env_eol = GaugeMetricFamily(
             P + "environment_apps_eol",
             "Deployments whose end of life is near (soon) or reached (eol)",
@@ -193,32 +170,26 @@ class WatcherCollector(Collector):
                 env_apps.add_metric([env, status], summ["counts"][status])
             for kind in ("patch", "minor", "major"):
                 env_pending.add_metric([env, kind], summ[f"{kind}_pending"])
-            if summ["up_to_date_ratio"] is not None:
-                env_ratio.add_metric([env], summ["up_to_date_ratio"])
-            env_total.add_metric([env], summ["total"])
-            env_lib.add_metric([env], summ["libyears"])
-            if summ["libyears_avg"] is not None:
-                env_lib_avg.add_metric([env], summ["libyears_avg"])
-            env_avg.add_metric([env], summ["avg_outdated_days"])
-            env_max.add_metric([env], summ["max_outdated_days"])
-            env_behind.add_metric([env], summ["versions_behind"])
             env_eol.add_metric([env, "soon"], summ["eol_soon"])
             env_eol.add_metric([env, "eol"], summ["eol_reached"])
             for bucket, n in summ["age_buckets"].items():
                 env_age.add_metric([env, bucket], n)
-        yield from (
-            env_apps,
-            env_pending,
-            env_ratio,
-            env_total,
-            env_lib,
-            env_lib_avg,
-            env_avg,
-            env_max,
-            env_behind,
-            env_eol,
-            env_age,
-        )
+        yield from (env_apps, env_pending, env_eol, env_age)
+
+        for name, help_text, key in (
+            ("up_to_date_ratio", "Fraction of up-to-date deployments (unknown ones excluded)", "up_to_date_ratio"),
+            ("apps_total", "Total deployments in the environment", "total"),
+            ("libyears_total", "Sum of libyears in the environment", "libyears"),
+            ("libyears_avg", "Average libyears per deployment in the environment", "libyears_avg"),
+            ("outdated_days_avg", "Average days outdated", "avg_outdated_days"),
+            ("outdated_days_max", "Largest delay in days", "max_outdated_days"),
+            ("versions_behind_total", "Sum of versions behind", "versions_behind"),
+        ):
+            gauge = GaugeMetricFamily(f"{P}environment_{name}", help_text, labels=["environment"])
+            for summ in summaries:
+                if summ[key] is not None:
+                    gauge.add_metric([summ["environment"]], summ[key])
+            yield gauge
 
         # Drift between environments.
         mismatch = GaugeMetricFamily(

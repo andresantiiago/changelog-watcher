@@ -106,6 +106,8 @@ class _Transport(httpx.AsyncHTTPTransport):
 
 
 def client(*, verify: bool = True, **kwargs) -> httpx.AsyncClient:
-    transport = _Transport(verify, get_settings().outbound_private_origins)
+    settings = get_settings()
+    transport = _Transport(verify, settings.outbound_private_origins)
+    kwargs = {"timeout": settings.http_timeout, "headers": {"User-Agent": "changelog-watcher"}} | kwargs
     # A proxy selected through the environment would resolve the destination outside this policy.
     return httpx.AsyncClient(transport=transport, trust_env=False, event_hooks={"request": [_guard]}, **kwargs)

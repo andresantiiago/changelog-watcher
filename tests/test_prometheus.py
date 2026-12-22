@@ -225,7 +225,7 @@ def test_discover_groups_by_helm_release():
     assert [w["name"] for w in argo["workloads"]] == ["argocd-redis", "argocd-repo-server", "argocd-server"]
     assert argo["version"] == "2.9.3"  # majority image wins over redis
     # Two images (argocd + redis): one component each, named after its own Deployment.
-    assert argo["suggestion"] == {
+    assert argo["components"][0]["suggestion"] == {
         "name": "argocd-server",
         "detection_mode": "workload",
         "workload_kind": "deployment",
@@ -238,11 +238,13 @@ def test_discover_groups_by_helm_release():
     redis = argo["components"][1]["suggestion"]
     assert redis["name"] == redis["workload_name"] == "argocd-redis" and redis["detection_mode"] == "workload"
     assert groups["argocd-image-updater"]["parent"] is None  # a Helm release of its own
-    assert groups["argocd-image-updater"]["suggestion"]["repository"] == "argoproj-labs/argocd-image-updater"
+    updater = groups["argocd-image-updater"]["components"][0]
+    assert updater["suggestion"]["repository"] == "argoproj-labs/argocd-image-updater"
     tools = groups["tools"]
-    assert not tools["helm"] and tools["suggestion"]["detection_mode"] == "workload"
-    assert tools["suggestion"]["workload_kind"] == "statefulset"
-    assert "image_pattern" not in tools["suggestion"] and len(tools["components"]) == 1
+    (comp,) = tools["components"]
+    assert not tools["helm"] and comp["suggestion"]["detection_mode"] == "workload"
+    assert comp["suggestion"]["workload_kind"] == "statefulset"
+    assert "image_pattern" not in comp["suggestion"]
 
 
 def _answer(by_metric):
@@ -373,7 +375,7 @@ def test_discover_splits_images_and_links_operator_pods_to_release():
     assert comps["thanos"]["project"] == {"id": 1, "name": "thanos"}
     assert comps["prometheus"]["project"] == {"id": 2, "name": "prometheus"}
     assert comps["prometheus-config-reloader"]["project"] is None
-    assert prom_group["project"] == {"id": 2, "name": "prometheus"}
+    assert prom_group["components"][0]["project"] == {"id": 2, "name": "prometheus"}
 
 
 @respx.mock
@@ -409,7 +411,7 @@ def test_discovered_suggestion_detects_where_the_helm_release_query_finds_nothin
     )
     (g,) = asyncio.run(prom.discover(env, ns))
     assert g["release"] == "prod-myapp"
-    sg = g["suggestion"]
+    sg = g["components"][0]["suggestion"]
     assert (sg["name"], sg["detection_mode"], sg["workload_kind"], sg["workload_name"]) == (
         "myapp-api",
         "workload",
@@ -554,4 +556,4 @@ def test_discover_takes_image_from_image_spec_and_skips_bare_digests():
     )
     (group,) = asyncio.run(prom.discover(ENV, projects=[tracked]))
     assert (group["image"], group["version"]) == (CILIUM, "1.19.5")
-    assert group["project"] == {"id": 1, "name": "argocd"}
+    assert group["components"][0]["project"] == {"id": 1, "name": "argocd"}

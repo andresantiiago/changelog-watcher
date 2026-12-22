@@ -15,13 +15,11 @@ from sqlalchemy.orm import Session, selectinload
 from . import eol, i18n, kube, logstore, safehttp
 from . import prometheus as prom
 from .analysis import (
-    AGE_BUCKETS,
     TOLERANCE_KEYS,
     _iso,
     changelog_between,
     compare_environments,
     compute_statuses,
-    drift_pairs,
     global_tolerance,
     load_environments,
     project_versions,
@@ -101,17 +99,14 @@ def meta(db: Session = Depends(get_db)):
         "source_types": {k: _(v) for k, v in SOURCE_TYPES.items()},
         "webhook_kinds": {k: _(v) for k, v in WEBHOOK_KINDS.items()},
         "detection_modes": {k: _(v) for k, v in DETECTION_MODES.items()},
-        "age_buckets": [b[0] for b in AGE_BUCKETS],
         "schedule": {
             "refresh_interval_minutes": sch["refresh_interval_minutes"],
             "report_cron": sch["report_cron"],
             "timezone": s.timezone,
             "next_runs": next_runs(),
         },
-        "github_token": bool(s.github_token),
         "eol": {"enabled": s.eol_enabled, "warning_days": s.eol_warning_days, "auto_match": s.eol_auto_match},
         "tolerance": global_tolerance(db),
-        "public_url": s.public_url,
     }
 
 
@@ -198,9 +193,7 @@ async def discover_environment(env_id: int, namespace: str | None = None, db: Se
 async def suggest_source(name: str | None = None, image: str | None = None, chart: str | None = None):
     """Likely release sources for an app (image label, Artifact Hub, Docker Hub, GitHub search)."""
     s = get_settings()
-    async with safehttp.client(
-        timeout=s.http_timeout, follow_redirects=True, headers={"User-Agent": "changelog-watcher"}
-    ) as client:
+    async with safehttp.client(follow_redirects=True) as client:
         return {"candidates": await suggest_sources(client, s, name=name, image=image, chart=chart)}
 
 
@@ -210,9 +203,7 @@ async def eol_products(project_id: int | None = None, db: Session = Depends(get_
     s = get_settings()
     if not s.eol_enabled:
         return {"enabled": False, "products": [], "suggested": None, "error": None}
-    async with safehttp.client(
-        timeout=s.http_timeout, follow_redirects=True, headers={"User-Agent": "changelog-watcher"}
-    ) as client:
+    async with safehttp.client(follow_redirects=True) as client:
         try:
             products = await eol.fetch_products(client, s)
         except (SourceError, httpx.HTTPError, ValueError) as exc:
@@ -263,13 +254,10 @@ def _apply_project(db: Session, project: Project, body: ProjectIn) -> None:
 
 
 def _apply_deployment(dep: Deployment, dep_in) -> None:
-    old = dep.current_version
     for key, value in dep_in.model_dump().items():
         if isinstance(value, str):
             value = value.strip() or None
         setattr(dep, key, value)
-    if dep.current_version != old:
-        dep.version_changed_at = utcnow()
 
 
 @router.get("/projects")
@@ -389,7 +377,6 @@ def dashboard(
                 key=lambda s: (s.eol_status != "eol", s.eol_days_left if s.eol_days_left is not None else -(10**6)),
             )[:15]
         ],
-        "drift_pairs": drift_pairs(statuses, envs),
         "drift_count": sum(1 for r in version_matrix(statuses) if r["drift"]),
         "projects": counts_projects,
         "refresh": STATE.to_dict(),
@@ -402,21 +389,15 @@ def history(days: int = 90, environment_id: list[int] | None = Query(None), db: 
     stmt = select(Snapshot, Environment.name).join(Environment).where(Snapshot.day >= since)
     if environment_id:
         stmt = stmt.where(Snapshot.environment_id.in_(environment_id))
-    out = []
-    for snap, env_name in db.execute(stmt.order_by(Snapshot.day)):
-        row = {
+    return [
+        {
             "environment_id": snap.environment_id,
             "environment": env_name,
             "day": snap.day.isoformat(),
             **{k: getattr(snap, k) for k in SNAPSHOT_FIELDS},
         }
-        if row["libyears_avg"] is None and snap.libyears:
-            # Snapshots from before libyears_avg existed: approximate it from the sum.
-            known = (snap.total or 0) - (snap.unknown or 0)
-            if known > 0 and snap.libyears is not None:
-                row["libyears_avg"] = round(snap.libyears / known, 3)
-        out.append(row)
-    return out
+        for snap, env_name in db.execute(stmt.order_by(Snapshot.day))
+    ]
 
 
 @router.get("/matrix")
@@ -559,7 +540,7 @@ async def test_webhook(hook_id: int, db: Session = Depends(get_db)):
 
     w = _get(db, Webhook, hook_id)
     data = build_report_data(db)
-    async with safehttp.client(timeout=get_settings().http_timeout) as client:
+    async with safehttp.client() as client:
         result = await send_webhook(w, data, render_markdown(data), client)
     record_status(w, result, _(" (test)"))
     return result

@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from .analysis import (
     compute_statuses,
-    drift_pairs,
     load_environments,
     recent_releases,
     summaries_by_environment,
@@ -70,9 +69,7 @@ def build_report_data(
         "new_releases": releases,
         "outdated": outdated,
         "drift": [r for r in matrix if r["drift"]],
-        "drift_pairs": drift_pairs(statuses, environments),
         "eol": eol,
-        "eol_warning_days": settings.eol_warning_days,
     }
 
 

@@ -450,7 +450,6 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
                     **c,
                     "image": det.image,
                     "version": det.version,
-                    "images": det.images,
                     "pods": sum(det.images.values()),
                     "chart": next((ch for ch in charts if _names_image(_chart_name(ch) or "", c["repository"])), None),
                 }
@@ -476,14 +475,7 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
             c.pop("pods")
         comps[0]["chart"] = comps[0]["chart"] or g["chart"]
         main = comps[0]
-        g.update(
-            image=main["image"],
-            version=main["version"],
-            images=main["images"],
-            components=comps,
-            suggestion=main["suggestion"],
-            project=main["project"],
-        )
+        g.update(image=main["image"], version=main["version"], components=comps)
         out.append(g)
 
     def order(g):

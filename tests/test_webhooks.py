@@ -14,7 +14,6 @@ def _data():
         "summaries": [],
         "outdated": [],
         "new_releases": [],
-        "drift_pairs": [],
         "drift": [
             {
                 "project": "app",
@@ -31,6 +30,12 @@ def _data():
 def test_filter_data_drift_ignores_unknown_versions():
     assert filter_data(_data(), [1, 2])["drift"] == []  # 1.0.0 vs "no version" is not drift
     assert len(filter_data(_data(), [1, 3])["drift"]) == 1
+
+
+def test_filter_data_drops_drift_pairs_of_old_reports():
+    # Reports saved by older versions have the key: it names environments outside the webhook's scope.
+    data = _data() | {"drift_pairs": [{"source": "prod", "target": "qa", "common": 1, "different": 1}]}
+    assert "drift_pairs" not in filter_data(data, [2])
 
 
 def test_send_webhook_invalid_url_is_reported_not_raised():
