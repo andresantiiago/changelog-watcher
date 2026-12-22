@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from . import safehttp
 from .analysis import release_level
-from .config import expand_env, get_settings
+from .config import expand_env
 from .db import session_scope
 from .i18n import _
 from .models import Report, Webhook, utcnow
@@ -66,7 +66,7 @@ def filter_data(data: dict, environment_ids: list[int] | None = None) -> dict:
         distinct = len({v["version"] for v in environments.values() if v["version"]})
         if distinct > 1:
             out["drift"].append({**row, "environments": environments, "distinct_versions": distinct})
-    out["drift_pairs"] = [p for p in data["drift_pairs"] if p["source"] in names and p["target"] in names]
+    out.pop("drift_pairs", None)  # reports saved by older versions: would name environments out of scope
     out["eol"] = [o for o in data.get("eol") or [] if o["environment_id"] in ids]
     return out
 
@@ -202,10 +202,7 @@ async def send_webhook(webhook: Webhook, data: dict, markdown: str, client: http
     data = scoped
     if webhook.only_outdated and not data.get("eol") and not any(o["status"] != "unknown" for o in data["outdated"]):
         return {"webhook": webhook.name, "ok": True, "skipped": True, "detail": _("nothing outdated")}
-    url = webhook.url
-    if not url:
-        return {"webhook": webhook.name, "ok": False, "detail": _("empty URL")}
-    return await post_payloads(webhook.name, url, build_payloads(webhook.kind, data, markdown), client)
+    return await post_payloads(webhook.name, webhook.url, build_payloads(webhook.kind, data, markdown), client)
 
 
 async def post_payloads(name: str, url: str, payloads: list[dict], client: httpx.AsyncClient) -> dict:
@@ -243,7 +240,7 @@ async def deliver_report(report: Report, webhook_ids: list[int] | None = None) -
         webhooks = list(session.scalars(stmt))
 
     results = []
-    async with safehttp.client(timeout=get_settings().http_timeout) as client:
+    async with safehttp.client() as client:
         for wh in webhooks:
             result = await send_webhook(wh, report.data, report.markdown, client)
             sent_at = datetime.now(UTC)

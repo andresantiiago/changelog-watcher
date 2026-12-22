@@ -106,15 +106,7 @@ def candidates(project: Project) -> list[str]:
     repo = (project.repository or "").strip().rstrip("/")
     if project.source_type == "helm_index":
         out.append(_norm(project.chart_name))
-    elif project.source_type in (
-        "github_releases",
-        "github_tags",
-        "gitlab_releases",
-        "gitlab_tags",
-        "dockerhub",
-        "quay",
-        "ghcr",
-    ):
+    elif project.source_type not in ("changelog", "webpage"):
         last = repo.split("/")[-1].split(":")[0].removesuffix(".git")
         out.append(_norm(last))
     return [c for i, c in enumerate(out) if c and c not in out[:i]]
@@ -182,16 +174,8 @@ def eol_status(cycle: dict, today: date, warning_days: int) -> tuple[str | None,
 
 
 def deployment_eol(project: Project, version: Version | None, now: datetime) -> dict:
-    """EOL fields of one deployment (all None when unknown)."""
-    out = {
-        "eol_product": None,
-        "eol_cycle": None,
-        "eol_date": None,
-        "eol_days_left": None,
-        "eol_status": None,
-        "eol_cycle_latest": None,
-        "eol_link": None,
-    }
+    """EOL fields of one deployment (only the known ones)."""
+    out: dict = {}
     data = project.eol_data or {}
     if not get_settings().eol_enabled or not data.get("product"):
         return out

@@ -65,10 +65,7 @@ def load_seed(session: Session, path: str, overwrite: bool = False) -> dict:
             _apply(project, item, PROJECT_FIELDS)
         session.flush()
         existing = {d.environment_id: d for d in project.deployments}
-        deployments = item.get("deployments") or {}
-        if isinstance(deployments, list):
-            deployments = {d["environment"]: d for d in deployments}
-        for env_name, dep_data in deployments.items():
+        for env_name, dep_data in (item.get("deployments") or {}).items():
             env = envs.get(env_name)
             if env is None:
                 log.warning("project %s references unknown environment %s", project.name, env_name)

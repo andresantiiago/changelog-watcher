@@ -126,9 +126,6 @@ class DeploymentStatus:
     latest_minor: str | None = None
     latest_major: str | None = None
     latest_version_date: str | None = None
-    latest_patch_date: str | None = None
-    latest_minor_date: str | None = None
-    latest_major_date: str | None = None
     latest_patch_url: str | None = None
     latest_minor_url: str | None = None
     latest_major_url: str | None = None
@@ -137,7 +134,6 @@ class DeploymentStatus:
     minor_behind: int = 0
     major_behind: int = 0
     current_release_date: str | None = None
-    current_in_releases: bool = False
     outdated_since: str | None = None
     outdated_days: float = 0.0
     libyears: float | None = None
@@ -196,20 +192,17 @@ def deployment_status(
         tags=list(project.tags or []),
         namespace=deployment.namespace_override or project.workload_namespace,
     )
-    for attr in ("latest", "latest_patch", "latest_minor", "latest_major"):
+    if info.latest:
+        st.latest_version = str(info.latest)
+        st.latest_version_date = _iso(versions[info.latest].published_at)
+    for attr in ("latest_patch", "latest_minor", "latest_major"):
         v: Version | None = getattr(info, attr)
-        if v is None:
-            continue
-        entry = versions[v]
-        name = "latest_version" if attr == "latest" else attr
-        setattr(st, name, str(v))
-        setattr(st, f"{name}_date", _iso(entry.published_at))
-        if attr != "latest":
-            setattr(st, f"{attr}_url", entry.release.url)
+        if v:
+            setattr(st, attr, str(v))
+            setattr(st, f"{attr}_url", versions[v].release.url)
 
     cur_entry = versions.get(current) if current else None
     if cur_entry:
-        st.current_in_releases = True
         st.current_release_date = _iso(cur_entry.published_at)
 
     if info.newer:
@@ -423,12 +416,12 @@ def changelog_between(project: Project, from_version: str | None, to_version: st
     return [release_dict(versions[v].release, v) for v in sorted(selected, reverse=True)]
 
 
-def release_dict(rel: Release, version: Version | None = None) -> dict:
+def release_dict(rel: Release, version: Version) -> dict:
     return {
         "id": rel.id,
         "project_id": rel.project_id,
         "tag": rel.tag,
-        "version": str(version) if version else rel.version,
+        "version": str(version),
         "title": rel.title,
         "prerelease": rel.prerelease,
         "published_at": _iso(rel.published_at),

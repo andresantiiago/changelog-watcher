@@ -317,7 +317,7 @@ def _project_rows(project, rows: list[dict]) -> list[dict]:
     if project.container_name:
         sel = [r for r in sel if r["container"] == project.container_name]
     if project.image_pattern and mode in ("helm", "image"):
-        sel = [r for r in sel if _image_matches(project.image_pattern, r["image"])]
+        sel = [r for r in sel if _image_matches(project.image_pattern, r["matched"])]
     return sel
 
 
@@ -424,7 +424,11 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
         comp["series"].append(s)
         if chart:
             comp["charts"][chart] += 1
-        rows.append({**ref, "namespace": ns, "release": release, "image": image, "repo": repo, "group": key})
+        # What the detection query filters on: ``image``, or ``image_spec`` only when it is a bare digest.
+        matched = image if (m.get("image") or "sha256:").startswith("sha256:") else m["image"]
+        rows.append(
+            {**ref, "namespace": ns, "release": release, "image": image, "matched": matched, "repo": repo, "group": key}
+        )
 
     _link_projects(groups, rows, projects)
     known = {(g["namespace"], g["release"]) for g in groups.values() if g["release"]} | set(releases)
@@ -450,7 +454,6 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
                     **c,
                     "image": det.image,
                     "version": det.version,
-                    "images": det.images,
                     "pods": sum(det.images.values()),
                     "chart": next((ch for ch in charts if _names_image(_chart_name(ch) or "", c["repository"])), None),
                 }
@@ -476,14 +479,7 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
             c.pop("pods")
         comps[0]["chart"] = comps[0]["chart"] or g["chart"]
         main = comps[0]
-        g.update(
-            image=main["image"],
-            version=main["version"],
-            images=main["images"],
-            components=comps,
-            suggestion=main["suggestion"],
-            project=main["project"],
-        )
+        g.update(image=main["image"], version=main["version"], components=comps)
         out.append(g)
 
     def order(g):

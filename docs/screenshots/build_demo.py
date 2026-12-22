@@ -314,7 +314,6 @@ with session_scope() as s:
                 Release(
                     project_id=p.id,
                     tag=tag.format(ver),
-                    version=ver,
                     title=tag.format(ver),
                     published_at=NOW - timedelta(days=ago, hours=random.Random(ver).randint(0, 20)),
                     notes=NOTES[kind_of(prev, ver, two)],

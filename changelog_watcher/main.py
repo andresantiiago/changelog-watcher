@@ -14,7 +14,7 @@ from sqlalchemy import text
 from . import __version__, auth, i18n, logstore
 from .api import router
 from .config import get_settings
-from .db import get_engine, init_engine, is_memory, session_scope
+from .db import init_engine, is_memory, session_scope
 from .i18n import _
 from .metrics import WatcherCollector
 from .refresh import run_refresh
@@ -81,10 +81,11 @@ def create_app() -> FastAPI:
     @app.get("/readyz", include_in_schema=False)
     def readyz():
         try:
-            with get_engine().connect() as conn:
-                conn.execute(text("SELECT 1"))
-        except Exception as exc:  # pragma: no cover
-            return JSONResponse({"status": "error", "detail": str(exc)}, status_code=503)
+            with session_scope() as session:
+                session.execute(text("SELECT 1"))
+        except Exception:  # details only in the log: this route is open
+            log.exception("readiness check failed")
+            return JSONResponse({"status": "error"}, status_code=503)
         return {"status": "ok"}
 
     @app.get("/metrics", include_in_schema=False)
