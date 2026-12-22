@@ -64,6 +64,27 @@ def _image_regex(pattern: str) -> str:
     return pattern
 
 
+def _info(matchers: list[str], extra: str, pattern: str | None = None) -> str:
+    """``kube_pod_container_info`` selector; ``pattern`` filters by image, also through
+    ``image_spec`` when ``image`` is a bare digest. Parenthesised: "or" binds loosest in PromQL."""
+    images: list[list[str]] = [[]]
+    if pattern:
+        regex = _q(_image_regex(pattern))
+        images = [[f'image=~"{regex}"'], ['image=~"sha256:.*"', f'image_spec=~"{regex}"']]
+    query = " or ".join("kube_pod_container_info{" + ", ".join(matchers + i) + extra + "}" for i in images)
+    return f"({query})" if pattern else query
+
+
+def _series_image(metric: dict) -> str | None:
+    """Image reference of a series. ``image`` comes from the container status and can be a bare
+    "sha256:..." for tag@digest references; ``image_spec`` is the declared reference."""
+    refs = (metric.get("image"), metric.get("image_spec"))
+    image, spec = (None if (r or "").startswith("sha256:") else r for r in refs)
+    if spec and (not image or (not image_tag(image) and image_tag(spec))):
+        return spec
+    return image
+
+
 def build_query(project, deployment, environment) -> str:
     extra = _selector(environment.prometheus_extra_selector)
     namespace = (deployment.namespace_override if deployment else None) or project.workload_namespace
@@ -76,19 +97,18 @@ def build_query(project, deployment, environment) -> str:
         matchers = [f'namespace="{_q(namespace)}"', f'pod=~"{_q(re.escape(name))}{_q(suffix)}"']
         if project.container_name:
             matchers.append(f'container="{_q(project.container_name)}"')
-        return "kube_pod_container_info{" + ", ".join(matchers) + extra + "}"
+        return _info(matchers, extra)
     if mode == "helm":
         if not namespace or not name:
             raise PrometheusError(_("set the namespace and Helm release name"))
         ns = f'namespace="{_q(namespace)}"'
-        filt = f', container="{_q(project.container_name)}"' if project.container_name else ""
-        if project.image_pattern:  # pick one image when the release runs several (app + redis + ...)
-            filt += f', image=~"{_q(_image_regex(project.image_pattern))}"'
+        filt = [f'container="{_q(project.container_name)}"'] if project.container_name else []
+        pattern = project.image_pattern  # picks one image when the release runs several (app + redis + ...)
         by_label = (
-            f"kube_pod_container_info{{{ns}{filt}{extra}}} * on(namespace, pod) group_left() "
+            f"{_info([ns, *filt], extra, pattern)} * on(namespace, pod) group_left() "
             f'kube_pod_labels{{{ns}, label_app_kubernetes_io_instance="{_q(name)}"{extra}}}'
         )
-        by_prefix = f'kube_pod_container_info{{{ns}, pod=~"{_q(re.escape(name))}-.+"{filt}{extra}}}'
+        by_prefix = _info([ns, f'pod=~"{_q(re.escape(name))}-.+"', *filt], extra, pattern)
         # Pods labelled app.kubernetes.io/instance=<release> when kube-state-metrics
         # exports that label (--metric-labels-allowlist); otherwise "<release>-*" pods.
         # "unless on() X" drops the fallback entirely whenever X returned anything.
@@ -96,12 +116,12 @@ def build_query(project, deployment, environment) -> str:
     if mode == "image":
         if not project.image_pattern:
             raise PrometheusError(_("set the image pattern"))
-        matchers = [f'image=~"{_q(_image_regex(project.image_pattern))}"']
+        matchers = []
         if namespace:
             matchers.append(f'namespace="{_q(namespace)}"')
         if project.container_name:
             matchers.append(f'container="{_q(project.container_name)}"')
-        return "kube_pod_container_info{" + ", ".join(matchers) + extra + "}"
+        return _info(matchers, extra, project.image_pattern)
     if mode == "query":
         if not project.promql_query:
             raise PrometheusError(_("set the PromQL query"))
@@ -171,7 +191,7 @@ def pick_version(
         metric = s.get("metric", {})
         if metric.get("version"):
             explicit_versions[metric["version"]] += 1
-        image = metric.get("image") or metric.get("image_spec")
+        image = _series_image(metric)
         if image:
             images[image] += 1
     if explicit_versions and not images:
@@ -204,7 +224,12 @@ async def detect(project, deployment, environment) -> Detection:
     if not series:
         raise PrometheusError(_("no series found for: {query}", query=query))
     if det.version is None:
-        raise PrometheusError(_("could not extract a version from image '{image}'", image=det.image))
+        raise PrometheusError(
+            _(
+                "could not extract a version from image '{image}'",
+                image=det.image or series[0].get("metric", {}).get("image"),
+            )
+        )
     return det
 
 
@@ -292,7 +317,7 @@ def _project_rows(project, rows: list[dict]) -> list[dict]:
     if project.container_name:
         sel = [r for r in sel if r["container"] == project.container_name]
     if project.image_pattern and mode in ("helm", "image"):
-        sel = [r for r in sel if _image_matches(project.image_pattern, r["image"])]
+        sel = [r for r in sel if _image_matches(project.image_pattern, r["matched"])]
     return sel
 
 
@@ -360,7 +385,9 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
     rows: list[dict] = []
     for s in containers:
         m = s["metric"]
-        ns, pod, image = m.get("namespace"), m.get("pod"), m.get("image")
+        ns, pod, image = m.get("namespace"), m.get("pod"), _series_image(m)
+        if not image:
+            continue
         kind, name = owner.get((ns, pod), ("pod", pod))
         lab = pod_labels.get((ns, pod), {})
         release = lab.get("label_app_kubernetes_io_instance") or _release_for(name, [r for n, r in releases if n == ns])
@@ -397,7 +424,11 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
         comp["series"].append(s)
         if chart:
             comp["charts"][chart] += 1
-        rows.append({**ref, "namespace": ns, "release": release, "image": image, "repo": repo, "group": key})
+        # What the detection query filters on: ``image``, or ``image_spec`` only when it is a bare digest.
+        matched = image if (m.get("image") or "sha256:").startswith("sha256:") else m["image"]
+        rows.append(
+            {**ref, "namespace": ns, "release": release, "image": image, "matched": matched, "repo": repo, "group": key}
+        )
 
     _link_projects(groups, rows, projects)
     known = {(g["namespace"], g["release"]) for g in groups.values() if g["release"]} | set(releases)
@@ -423,7 +454,6 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
                     **c,
                     "image": det.image,
                     "version": det.version,
-                    "images": det.images,
                     "pods": sum(det.images.values()),
                     "chart": next((ch for ch in charts if _names_image(_chart_name(ch) or "", c["repository"])), None),
                 }
@@ -449,14 +479,7 @@ async def discover(environment, namespace: str | None = None, projects=()) -> li
             c.pop("pods")
         comps[0]["chart"] = comps[0]["chart"] or g["chart"]
         main = comps[0]
-        g.update(
-            image=main["image"],
-            version=main["version"],
-            images=main["images"],
-            components=comps,
-            suggestion=main["suggestion"],
-            project=main["project"],
-        )
+        g.update(image=main["image"], version=main["version"], components=comps)
         out.append(g)
 
     def order(g):

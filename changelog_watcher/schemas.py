@@ -71,7 +71,6 @@ class DeploymentOut(DeploymentIn):
     detected_image: str | None = None
     detected_at: datetime | None = None
     detection_error: str | None = None
-    version_changed_at: datetime | None = None
 
 
 class ProjectIn(BaseModel):

@@ -13,7 +13,6 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import total_ordering
 
-_PRE_KEYWORDS = "alpha|beta|rc|pre|preview|dev|snapshot|milestone|nightly|canary|a|b|m"
 _PRE_RANK = {
     "dev": 0,
     "snapshot": 0,
@@ -29,6 +28,7 @@ _PRE_RANK = {
     "preview": 4,
     "rc": 5,
 }
+_PRE_KEYWORDS = "|".join(_PRE_RANK)
 
 _VERSION_RE = re.compile(
     r"(?<![\d.])"
@@ -47,7 +47,6 @@ class Version:
     build: int = 0
     pre: str | None = None  # e.g. "rc", "beta"
     pre_num: int = 0
-    raw: str = field(default="")
     # "major.patch" scheme (e.g. PostgreSQL 16.2): displayed with two parts.
     two_part: bool = False
 
@@ -96,7 +95,7 @@ def parse_version(text: str | None, pattern: str | None = None, two_part: bool =
     if v is None or not two_part:
         return v
     # A third number (old PostgreSQL 9.6.24) is kept as build so distinct releases don't collapse.
-    return Version(v.major, 0, v.minor, v.patch, v.pre, v.pre_num, v.raw, two_part=True)
+    return Version(v.major, 0, v.minor, v.patch, v.pre, v.pre_num, two_part=True)
 
 
 def _parse(text: str | None, pattern: str | None) -> Version | None:
@@ -120,7 +119,7 @@ def _parse(text: str | None, pattern: str | None) -> Version | None:
         # dotted versions may legitimately pad (Ubuntu 22.04, 2024.01.15).
         single = re.fullmatch(r"[vV]?([1-9]\d*|0)", candidate)
         if single:
-            return Version(int(single.group(1)), 0, 0, raw=text)
+            return Version(int(single.group(1)), 0, 0)
         return None
     pre = m.group("pre")
     pre_word = None
@@ -133,7 +132,6 @@ def _parse(text: str | None, pattern: str | None) -> Version | None:
         build=int(m.group("build") or 0),
         pre=pre_word,
         pre_num=int(m.group("prenum") or 0),
-        raw=text,
     )
 
 

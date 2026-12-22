@@ -110,7 +110,6 @@ class Release(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     tag: Mapped[str] = mapped_column(String(200))
-    version: Mapped[str | None] = mapped_column(String(100), default=None)
     title: Mapped[str | None] = mapped_column(String(500), default=None)
     prerelease: Mapped[bool] = mapped_column(Boolean, default=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None, index=True)
@@ -138,8 +137,6 @@ class Deployment(Base):
     detected_image: Mapped[str | None] = mapped_column(String(1000), default=None)
     detected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     detection_error: Mapped[str | None] = mapped_column(Text, default=None)
-    # When the running version last changed (used for "time since last update").
-    version_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     project: Mapped[Project] = relationship(back_populates="deployments")
     environment: Mapped[Environment] = relationship(back_populates="deployments")

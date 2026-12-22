@@ -7,13 +7,17 @@
 ## Detecção da versão via Prometheus
 
 Requer [kube-state-metrics](https://github.com/kubernetes/kube-state-metrics),
-que expõe `kube_pod_container_info{namespace, pod, container, image}`.
+que expõe `kube_pod_container_info{namespace, pod, container, image, image_spec}`.
+
+Em referências `tag@digest`, o `image` pode vir só como `sha256:...` (ou sem a tag). Nesse
+caso vale a referência declarada em `image_spec`, e o filtro de imagem dos modos `image` e
+`helm` também casa com ela. Um digest sozinho nunca é reportado como versão.
 
 | Modo | Configuração | Consulta gerada |
 |---|---|---|
 | `workload` | tipo, namespace, nome, container (opcional) | `kube_pod_container_info{namespace="argocd", pod=~"argocd-server-[a-z0-9]{1,10}-[a-z0-9]{5}", container="server"}` |
 | `helm` | namespace e nome do release; imagem (opcional) escolhe qual imagem define a versão (só quando escolhido explicitamente; a descoberta sugere `workload`) | pods com `app.kubernetes.io/instance=<release>` (`kube_pod_labels`); sem esse label, pods `<release>-*` |
-| `image` | repositório da imagem (ou regex) e namespace opcional | `kube_pod_container_info{image=~"(.*/)?quay\.io/jetstack/cert-manager-controller(:.*\|@.*)?"}` |
+| `image` | repositório da imagem (ou regex) e namespace opcional | `kube_pod_container_info{image=~"(.*/)?quay\.io/jetstack/cert-manager-controller(:.*\|@.*)?"}` (mais o mesmo em `image_spec` quando `image` é só o digest) |
 | `query` | PromQL livre; as séries precisam do label `image` (ou `version`) | `{namespace}` e `{name}` são substituídos |
 
 A tag da imagem vira a versão (`quay.io/argoproj/argocd:v2.9.3` → `2.9.3`). Durante

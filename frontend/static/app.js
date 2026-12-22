@@ -253,10 +253,10 @@ function stackedBars(el, rows, keys, colorOf, labelOf, onPick = null) {
 }
 
 /** Vertical bars, single series. */
-function columnChart(el, items, { color = "var(--seq)", height = 200, unit = "" } = {}) {
+function columnChart(el, items) {
   registerChart(() => {
     if (!el.isConnected) return;
-    const W = Math.max(el.clientWidth, 260), H = height, padB = 26, padT = 18;
+    const W = Math.max(el.clientWidth, 260), H = 200, padB = 26, padT = 18;
     const max = Math.max(1, ...items.map((i) => i.value));
     const slot = W / items.length;
     const bw = Math.min(56, slot * 0.6);
@@ -267,7 +267,7 @@ function columnChart(el, items, { color = "var(--seq)", height = 200, unit = "" 
       const x = i * slot + (slot - bw) / 2, y = H - padB - h;
       if (it.value > 0) {
         const r = Math.min(4, h);
-        svg += `<path d="M${x},${H - padB} v-${h - r} a${r},${r} 0 0 1 ${r},-${r} h${bw - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r}z" fill="${color}" data-i="${i}"/>`;
+        svg += `<path d="M${x},${H - padB} v-${h - r} a${r},${r} 0 0 1 ${r},-${r} h${bw - 2 * r} a${r},${r} 0 0 1 ${r},${r} v${h - r}z" fill="var(--seq)" data-i="${i}"/>`;
       }
       svg += `<rect x="${i * slot}" y="0" width="${slot}" height="${H - padB}" fill="transparent" data-i="${i}"/>`;
       svg += `<text class="lbl" x="${x + bw / 2}" y="${y - 5}" text-anchor="middle">${it.value}</text>`;
@@ -280,7 +280,7 @@ function columnChart(el, items, { color = "var(--seq)", height = 200, unit = "" 
       r.addEventListener("mousemove", (ev) => {
         const it = items[r.dataset.i];
         const b = el.getBoundingClientRect();
-        tip.show(`<div class="t">${esc(it.label)}</div><div class="r"><span>${esc(it.hint || t("Applications"))}</span><b>${it.value}${unit}</b></div>`, ev.clientX - b.left, ev.clientY - b.top);
+        tip.show(`<div class="t">${esc(it.label)}</div><div class="r"><span>${esc(it.hint)}</span><b>${it.value}</b></div>`, ev.clientX - b.left, ev.clientY - b.top);
       });
       r.addEventListener("mouseleave", () => tip.hide());
     });
@@ -288,12 +288,12 @@ function columnChart(el, items, { color = "var(--seq)", height = 200, unit = "" 
 }
 
 /** Multi-series line chart over dates with crosshair tooltip. */
-function lineChart(el, series, { height = 220, yMax = null, yFmt = (v) => v, label = "" } = {}) {
+function lineChart(el, series, { yMax = null, yFmt = (v) => v, label = "" } = {}) {
   registerChart(() => {
     if (!el.isConnected) return;
     const all = series.flatMap((s) => s.points);
     if (!all.length) { el.innerHTML = `<div class="empty">${t("No history yet – points are recorded on every refresh.")}</div>`; return; }
-    const W = Math.max(el.clientWidth, 280), H = height, padL = 44, padR = 12, padT = 10, padB = 24;
+    const W = Math.max(el.clientWidth, 280), H = 220, padL = 44, padR = 12, padT = 10, padB = 24;
     const xs = [...new Set(all.map((p) => p.x))].sort();
     const t0 = new Date(xs[0]).getTime(), t1 = new Date(xs[xs.length - 1]).getTime();
     const span = Math.max(t1 - t0, 86400000);
@@ -532,10 +532,10 @@ async function viewDashboard(view) {
     return;
   }
   const ratio = o.up_to_date_ratio;
-  const kpisHidden = localStorage.getItem("cw-kpis-hidden") === "1";
+  const kpisHidden = isHidden("cw-kpis-hidden");
   view.innerHTML = `
     <div class="filters">${filter.html}${d.namespaces.length ? `<select id="ns-filter" aria-label="Namespace"><option value="">${t("All namespaces")}</option>${d.namespaces.map((n) => opt(n, n, S.nsFilter)).join("")}</select>` : ""}<div class="spacer" style="flex:1"></div>
-      <button type="button" class="btn ghost sm kpi-toggle" id="kpi-toggle" aria-expanded="${!kpisHidden}" aria-controls="kpis"><span>${t("Indicators")}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+      <button type="button" class="btn ghost sm kpi-toggle" data-collapse="cw-kpis-hidden" aria-expanded="${!kpisHidden}" aria-controls="kpis"><span>${t("Indicators")}</span>${CHEVRON}</button></div>
     <div class="grid kpis" id="kpis" ${kpisHidden ? "hidden" : ""}>
       ${kpi(t("Environment up to date"), pct(ratio), t("{n} of {total} with a known version", { n: o.counts.up_to_date, total: o.known }) + (o.counts.tolerated ? ` · ${t("{n} within tolerance", { n: o.counts.tolerated })}` : ""), `<div class="meter"><i style="width:${(ratio || 0) * 100}%"></i></div>`, "hero", { status: "up_to_date", env: S.envFilter })}
       ${kpi(t("Monitored deployments"), num(o.total), t("{apps} applications · {n} without an identified version", { apps: d.projects, n: o.counts.unknown }), "", "", { env: S.envFilter })}
@@ -574,13 +574,6 @@ async function viewDashboard(view) {
         }).join("") || `<tr><td colspan="8" class="empty">${t("Nothing outdated 🎉")}</td></tr>`}</tbody>
       </table></div>
     </div>`;
-  const kpiBtn = $("#kpi-toggle", view);
-  kpiBtn.addEventListener("click", () => {
-    const hide = !$("#kpis", view).hidden;
-    $("#kpis", view).hidden = hide;
-    kpiBtn.setAttribute("aria-expanded", String(!hide));
-    try { localStorage.setItem("cw-kpis-hidden", hide ? "1" : "0"); } catch { /* ignore */ }
-  });
   bindCollapse(view);
   filter.bind(view);
   $("#ns-filter", view)?.addEventListener("change", (e) => { S.nsFilter = e.target.value; route(); });
@@ -851,10 +844,11 @@ async function viewAppDetail(view, id) {
         <div class="small muted" style="margin:6px 0 10px">${t("Source:")} ${s.version_source !== "manual" ? `${sourceLabel(s.version_source)}${s.detected_at ? ` (${rel(s.detected_at)})` : ""}` : t("manual")}${s.detected_image ? `<br><span class="mono">${esc(s.detected_image)}</span>` : ""}</div>
         ${s.detection_error ? `<div class="err" data-err="${esc(s.detection_error)}" style="margin-bottom:8px">⚠ ${esc(s.detection_error)}</div>` : ""}
         <table><tbody>
-          <tr><td class="muted">Bugfix</td><td>${s.latest_patch ? `${s.latest_patch_url ? `<a href="${esc(s.latest_patch_url)}" target="_blank" rel="noopener">${esc(s.latest_patch)}</a>` : esc(s.latest_patch)} <span class="small muted">(${t("{n} behind", { n: s.patch_behind })})</span>` : "—"}</td></tr>
-          <tr><td class="muted">Minor</td><td>${s.latest_minor ? `${s.latest_minor_url ? `<a href="${esc(s.latest_minor_url)}" target="_blank" rel="noopener">${esc(s.latest_minor)}</a>` : esc(s.latest_minor)} <span class="small muted">(${t("{n} behind", { n: s.minor_behind })})</span>` : "—"}</td></tr>
-          <tr><td class="muted">Major</td><td>${s.latest_major ? `${s.latest_major_url ? `<a href="${esc(s.latest_major_url)}" target="_blank" rel="noopener">${esc(s.latest_major)}</a>` : esc(s.latest_major)} <span class="small muted">(${t("{n} behind", { n: s.major_behind })})</span>` : "—"}</td></tr>
-          <tr><td class="muted">${t("Outdated for")}</td><td>${s.outdated_since ? `${days(s.outdated_days)} <span class="small muted">(desde ${fmtDate(s.outdated_since)})</span>` : "—"}</td></tr>
+          ${[["Bugfix", "patch"], ["Minor", "minor"], ["Major", "major"]].map(([name, kind]) => {
+            const v = s[`latest_${kind}`], link = s[`latest_${kind}_url`];
+            return `<tr><td class="muted">${name}</td><td>${v ? `${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v)} <span class="small muted">(${t("{n} behind", { n: s[`${kind}_behind`] })})</span>` : "—"}</td></tr>`;
+          }).join("")}
+          <tr><td class="muted">${t("Outdated for")}</td><td>${s.outdated_since ? `${days(s.outdated_days)} <span class="small muted">(${t("since {date}", { date: fmtDate(s.outdated_since) })})</span>` : "—"}</td></tr>
           <tr><td class="muted">Libyears</td><td class="num">${s.libyears == null ? "—" : num(s.libyears, 2)}</td></tr>
           ${s.eol_product ? `<tr><td class="muted">${t("End of life")}</td><td>${s.eol_cycle ? `${esc(s.eol_product)} <b>${esc(s.eol_cycle)}</b> · ${eolWhen(s)} ${eolChip(s)}` : `<span class="muted">${t("cycle of {version} not found in {product}", { version: esc(s.current_version || '?'), product: esc(s.eol_product) })}</span>`}</td></tr>` : ""}
         </tbody></table>
@@ -959,7 +953,7 @@ async function viewReleases(view) {
     <div class="filters"><div class="seg">${[7, 14, 30, 90].map((d) => `<button type="button" data-days="${d}" class="${st.days === d ? "on" : ""}">${t("{n} days", { n: d })}</button>`).join("")}</div>
       <span class="muted">${t("{n} versions pending update", { n: list.length })}</span></div>
     <div class="card">${list.map((r) => `<div class="release">
-      <div class="head"><a href="#/apps/${r.project_id}"><b>${esc(r.project)}</b></a><span class="ver">${esc(r.tag)}</span>${r.level === "older" ? badge("unknown", t("Previous line")) : badge(r.level, r.level === "up_to_date" ? t("Already in use") : r.level === "unknown" ? t("No version in use") : t("{level} for the environment", { level: STATUS[r.level].short }))}
+      <div class="head"><a href="#/apps/${r.project_id}"><b>${esc(r.project)}</b></a><span class="ver">${esc(r.tag)}</span>${badge(r.level, r.level === "unknown" ? t("No version in use") : t("{level} for the environment", { level: STATUS[r.level].short }))}
       <span class="small muted">${fmtDate(r.published_at)}</span>${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener">${t("open ↗")}</a>` : ""}</div>
       <div class="small muted">${Object.entries(r.deployed).map(([env, v]) => `${esc(env)}: <span class="ver">${esc(v || "?")}</span>`).join(" · ") || t("not deployed")}</div>
       ${r.notes ? `<details><summary>${t("Release notes")}</summary><div class="notes">${md(r.notes)}</div></details>` : ""}

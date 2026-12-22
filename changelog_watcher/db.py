@@ -17,7 +17,6 @@ class Base(DeclarativeBase):
     pass
 
 
-_engine = None
 _SessionLocal: sessionmaker | None = None
 
 
@@ -52,14 +51,14 @@ def make_engine(url: str):
 
 
 def init_engine(url: str | None = None):
-    global _engine, _SessionLocal
-    _engine = make_engine(url or get_settings().database_url)
-    _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False)
+    global _SessionLocal
+    engine = make_engine(url or get_settings().database_url)
+    _SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
     from . import models  # noqa: F401  (register tables)
 
-    Base.metadata.create_all(_engine)
-    _add_missing_columns(_engine)
-    return _engine
+    Base.metadata.create_all(engine)
+    _add_missing_columns(engine)
+    return engine
 
 
 def _add_missing_columns(engine) -> None:
@@ -85,12 +84,6 @@ def _add_missing_columns(engine) -> None:
                     ddl += f" DEFAULT {sql}"
                 conn.execute(text(ddl))
                 log.info("added column %s.%s", table.name, col.name)
-
-
-def get_engine():
-    if _engine is None:
-        init_engine()
-    return _engine
 
 
 @contextmanager

@@ -150,6 +150,13 @@ def test_guard_blocks_loopback_and_link_local(url):
         asyncio.run(go())
 
 
+def test_client_defaults(monkeypatch):
+    monkeypatch.setattr(safehttp, "get_settings", lambda: Settings(http_timeout=7))
+    c = safehttp.client()
+    assert (c.timeout, c.headers["user-agent"], c.follow_redirects) == (httpx.Timeout(7), "changelog-watcher", False)
+    assert safehttp.client(timeout=1).timeout == httpx.Timeout(1)
+
+
 @respx.mock
 def test_guard_checks_redirects():
     respx.get("https://publico.example/x").mock(
