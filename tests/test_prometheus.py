@@ -557,3 +557,28 @@ def test_discover_takes_image_from_image_spec_and_skips_bare_digests():
     (group,) = asyncio.run(prom.discover(ENV, projects=[tracked]))
     assert (group["image"], group["version"]) == (CILIUM, "1.19.5")
     assert group["components"][0]["project"] == {"id": 1, "name": "argocd"}
+
+
+@respx.mock
+def test_discover_links_project_by_image_when_the_tag_comes_from_image_spec():
+    # containerd normalizes the name in ``image``; ``image_spec`` keeps the short one from the manifest
+    series = [
+        {
+            "namespace": "web",
+            "pod": "nginx-0",
+            "container": "nginx",
+            "image": "docker.io/library/nginx@sha256:20fbb000",
+            "image_spec": "nginx:1.25.3@sha256:20fbb000",
+        }
+    ]
+    respx.get("http://prom:9090/api/v1/query").mock(side_effect=_answer({"kube_pod_container_info": series}))
+    tracked = _project(
+        id=1,
+        detection_mode="image",
+        image_pattern="docker.io/library/nginx",
+        workload_namespace="web",
+        container_name=None,
+    )
+    (group,) = asyncio.run(prom.discover(ENV, projects=[tracked]))
+    assert group["version"] == "1.25.3"
+    assert group["components"][0]["project"] == {"id": 1, "name": "argocd"}
