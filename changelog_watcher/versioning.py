@@ -37,6 +37,9 @@ _VERSION_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Tags naming a Helm chart (``helm-chart-4.15.1``), but not ``chartmuseum``.
+CHART_TAG_RE = re.compile(r"(?<![a-z])charts?(?![a-z])", re.IGNORECASE)
+
 
 @total_ordering
 @dataclass(frozen=True, eq=False)

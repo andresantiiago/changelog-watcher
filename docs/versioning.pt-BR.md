@@ -39,6 +39,9 @@ versão: é contador de build (as tags de 2016 do CoreDNS) e seria lido como maj
 tags de monorepos e **esquema de versão `major.bugfix`** para projetos como o
 PostgreSQL, em que `16.2 → 16.9` é bugfix.
 
+Sem padrão de tag, tags que nomeiam um chart Helm (`helm-chart-4.15.1`) são ignoradas quando o
+repositório também tem outras tags de versão (`controller-v1.15.1`); um repositório só de chart as mantém.
+
 ### Tolerância de desatualização
 
 Manter tudo na última versão raramente é viável. Uma implantação atrás só por bugfix ou minor, e
