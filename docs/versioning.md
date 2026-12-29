@@ -40,6 +40,9 @@ counter (CoreDNS's 2016 tags) and would be read as major 11. Use a **tag pattern
 filter monorepo tags and the **`major.bugfix` version scheme** for projects like PostgreSQL,
 where `16.2 → 16.9` is a bugfix.
 
+Without a tag pattern, tags that name a Helm chart (`helm-chart-4.15.1`) are ignored when the
+repository also has other version tags (`controller-v1.15.1`); a chart-only repository keeps them.
+
 ### Outdated tolerance
 
 Keeping everything on the latest version is rarely realistic. A deployment behind only by a

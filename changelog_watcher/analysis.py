@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from .config import get_settings
 from .models import AppSetting, Deployment, Environment, Project, Release, aware
 from .versioning import (
+    CHART_TAG_RE,
     STATUS_LEVEL,
     STATUS_MINOR,
     STATUS_ORDER,
@@ -68,8 +69,14 @@ class VersionEntry:
 
 def project_versions(project: Project, releases: list[Release] | None = None) -> dict[Version, VersionEntry]:
     """Parse and de-duplicate the releases of a project (pre-releases filtered)."""
+    releases = releases if releases is not None else project.releases
+    if not project.tag_pattern:
+        # Chart tags don't compete with app tags, unless the repo only has chart versions.
+        app = [r for r in releases if not CHART_TAG_RE.search(r.tag)]
+        if any(pv(project, r.tag) for r in app):
+            releases = app
     out: dict[Version, VersionEntry] = {}
-    for rel in releases if releases is not None else project.releases:
+    for rel in releases:
         v = pv(project, rel.tag, use_pattern=True)
         if v is None:
             continue

@@ -31,3 +31,22 @@ def test_old_higher_versions_are_ignored():
     assert len(project_versions(proj, pg)) == 4
     # Major abandoned 2+ years ago while the previous one goes on: ignored.
     assert "3.0.0" not in {str(v) for v in project_versions(proj, [rel("3.0.0", 2020), rel("2.9.0", 2025)])}
+
+
+def test_chart_tags_do_not_compete_with_app_tags():
+    from types import SimpleNamespace
+
+    from changelog_watcher.analysis import project_versions
+    from changelog_watcher.models import Release
+
+    def versions(tags, tag_pattern=None):
+        proj = SimpleNamespace(tag_pattern=tag_pattern, version_scheme="semver", include_prerelease=False)
+        return sorted(str(v) for v in project_versions(proj, [Release(tag=t, prerelease=False) for t in tags]))
+
+    assert versions(["controller-v1.15.1", "helm-chart-4.15.1"]) == ["1.15.1"]
+    assert versions(["v0.24.0", "external-dns-Helm-Chart-1.24.0", "charts-2.0.0"]) == ["0.24.0"]
+    assert versions(["chartmuseum-0.16.3", "v0.16.2"]) == ["0.16.2", "0.16.3"]
+    # Chart-only repo (or no other tag that is a version): nothing is filtered.
+    assert versions(["cluster-autoscaler-chart-9.61.0", "latest"]) == ["9.61.0"]
+    # An explicit tag pattern wins.
+    assert versions(["controller-v1.15.1", "helm-chart-4.15.1"], r"helm-chart-(.+)") == ["4.15.1"]
