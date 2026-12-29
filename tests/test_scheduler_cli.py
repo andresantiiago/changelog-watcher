@@ -56,9 +56,7 @@ def save_settings(**values):
 def test_scheduled_report_refreshes_saves_and_delivers_if_enabled(db, env, send):
     env.setenv("REPORT_SEND_ENABLED", str(send))
     with session_scope() as s:
-        s.add(Webhook(name="hook", url="${HOOK_URL}"))
-    env.setenv("HOOK_URL", HOOK)
-    env.setenv("OUTBOUND_SECRET_BINDINGS", '{"webhook": {"HOOK_URL": "https://hooks.example"}}')
+        s.add(Webhook(name="hook", url=HOOK))
     reports_at_refresh = []
 
     async def fake_refresh():
@@ -160,11 +158,9 @@ def seed_file(env, tmp_path):
     path = tmp_path / "config.yaml"
     path.write_text(
         "projects:\n  - {name: seeded-app, repository: org/seeded-app}\n"
-        "webhooks:\n  - {name: hook, url: '${HOOK_URL}'}\n"
+        f"webhooks:\n  - {{name: hook, url: '{HOOK}'}}\n"
     )
     env.setenv("CONFIG_FILE", str(path))
-    env.setenv("HOOK_URL", HOOK)
-    env.setenv("OUTBOUND_SECRET_BINDINGS", '{"webhook": {"HOOK_URL": "https://hooks.example"}}')
 
 
 def test_cli_refresh_loads_seed_and_prints_result(env, seed_file, capsys):
