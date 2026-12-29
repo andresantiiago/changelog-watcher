@@ -8,7 +8,7 @@ import respx
 import uvicorn
 from sqlalchemy import select
 
-from changelog_watcher import cli, refresh, scheduler
+from changelog_watcher import cli, i18n, refresh, scheduler
 from changelog_watcher import db as dbmod
 from changelog_watcher.config import get_settings
 from changelog_watcher.db import Base, session_scope
@@ -21,11 +21,22 @@ HOOK = "https://hooks.example/x"
 def env():
     """Set env vars through this; the settings cache is rebuilt from them and cleared afterwards."""
     with pytest.MonkeyPatch.context() as mp:
-        for name in ("CONFIG_FILE", "REPORT_CRON", "REFRESH_INTERVAL_MINUTES", "REPORT_SEND_ENABLED", "HOST", "PORT"):
+        for name in (
+            "CONFIG_FILE",
+            "REPORT_CRON",
+            "REFRESH_INTERVAL_MINUTES",
+            "REPORT_SEND_ENABLED",
+            "HOST",
+            "PORT",
+            "APP_LANGUAGE",
+        ):
             mp.delenv(name, raising=False)
+        mp.setenv("DATABASE_URL", "sqlite:///:memory:")  # the CLI must never touch a real DB
         get_settings.cache_clear()
+        i18n.reset()
         yield mp
     get_settings.cache_clear()
+    i18n.reset()
 
 
 @pytest.fixture
