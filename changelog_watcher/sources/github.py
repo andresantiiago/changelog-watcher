@@ -6,7 +6,7 @@ import httpx
 
 from ..i18n import _
 from ..safehttp import origin
-from ..versioning import parse_version
+from ..versioning import CHART_TAG_RE, parse_version
 from .base import ReleaseData, SourceError, get_json, paged, parse_datetime
 
 MAX_TAG_DATE_LOOKUPS = 25  # commits fetched to date unknown tags per run
@@ -70,7 +70,14 @@ async def fetch_tags(
     ]
 
     missing = [t for t in tags if t.published_at is None and t.commit_sha]
-    missing.sort(key=lambda t: parse_version(t.tag, project.tag_pattern) or parse_version("0.0.0"), reverse=True)
+    # Without a tag pattern chart tags are ignored by the analysis, so they are dated last.
+    missing.sort(
+        key=lambda t: (
+            bool(project.tag_pattern) or not CHART_TAG_RE.search(t.tag),
+            parse_version(t.tag, project.tag_pattern) or parse_version("0.0.0"),
+        ),
+        reverse=True,
+    )
     missing = missing[:MAX_TAG_DATE_LOOKUPS]
     sem = asyncio.Semaphore(5)
 
